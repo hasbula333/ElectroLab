@@ -39,7 +39,7 @@ function Method() {
       <h2>Сечение и защита</h2><p>Предварительный выбор учитывает длительный допустимый ток, падение напряжения и применимый минимум. Условия перегрузки, отключения при КЗ, отключающей способности и термостойкости проверяются отдельно.</p>
       <h2>Статус нормативных данных</h2><p>В текущей версии используйте данные паспорта и применимого документа для конкретного кабеля и трассы. Проверка актуальности и наполнение нормативных таблиц зависят от доступа к первоисточникам.</p>
       <ul><li><a href="https://protect.gost.ru/">Федеральный информационный фонд стандартов</a></li><li><a href="https://webstore.iec.ch/">Каталог IEC</a></li><li><a href="https://minenergo.gov.ru/">Минэнерго России</a></li></ul>
-      <div className="warning-block"><CircleHelp size={18}/><p>Независимая инженерная проверка ожидается. Перед использованием в проекте нужна проверка квалифицированным специалистом.</p></div>
+      <div className="warning-block"><CircleHelp size={18}/><p>Версия 0.1.0 Beta. Нормативная сверка и независимая инженерная проверка ожидаются. Перед использованием в проекте нужна проверка квалифицированным специалистом.</p></div>
     </div>
   </section>
 }
@@ -147,7 +147,7 @@ export default function App() {
       </nav>
       <div className="sidebar-bottom">
         {pwa.offlineReady && <span className="offline-indicator"><span />Доступно офлайн</span>}
-        <span className="app-version">ЭлектроLab {__APP_VERSION__}</span>
+        <span className="app-version">ЭлектроLab {__APP_VERSION__} Beta</span>
       </div>
     </aside>
     <div className="workspace">
@@ -164,7 +164,7 @@ export default function App() {
         {pwa.updateReady && <div className="inline-hint update-notice"><WifiOff size={16}/> Доступна новая версия. Сохраните текущий расчёт перед обновлением. <button className="button small" onClick={pwa.applyUpdate}>Обновить</button></div>}
         {appNotice && <p role="status" className="inline-hint">{appNotice}<button className="icon-button" aria-label="Закрыть подсказку" onClick={() => setAppNotice('')}><X size={16}/></button></p>}
         <Suspense fallback={<p role="status">Загрузка раздела…</p>}>{mainContent}</Suspense>
-        <footer className="footer"><span>ЭлектроLab · {new Date().getFullYear()}</span><a href="#/method">Методика и ограничения</a></footer>
+        <footer className="footer"><span>ЭлектроLab {__APP_VERSION__} Beta</span><a href="#/method">Методика и ограничения</a></footer>
       </main>
     </div>
   </div>
