@@ -1,0 +1,152 @@
+.cable-reference {
+  display: grid;
+  gap: 1.25rem;
+  color: var(--text);
+}
+
+.cable-reference__header h1,
+.cable-reference__header p,
+.cable-reference__notice p {
+  margin: 0;
+}
+
+.cable-reference__header p,
+.cable-reference__notice p {
+  margin-top: 0.35rem;
+  color: var(--muted);
+}
+
+.cable-reference__notice {
+  padding: 1rem 1.15rem;
+  border: 1px solid var(--border);
+  border-inline-start: 4px solid var(--accent);
+  border-radius: 0.75rem;
+  background: var(--surface);
+}
+
+.cable-reference__filters {
+  display: grid;
+  gap: 0.4rem;
+  max-width: 32rem;
+}
+
+.cable-reference__filters label {
+  font-weight: 600;
+}
+
+.cable-reference__filters input {
+  min-width: 0;
+  padding: 0.75rem 1rem;
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 0.6rem;
+  background: var(--surface);
+  font: inherit;
+}
+
+.cable-reference__list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  align-items: start;
+  gap: 0.85rem;
+}
+
+.cable-reference__entry {
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  background: var(--surface);
+}
+
+.cable-reference__entry[open] {
+  grid-column: 1 / -1;
+}
+
+.cable-reference__entry summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 6rem;
+  gap: 1rem;
+  padding: 1rem 1.15rem;
+  cursor: pointer;
+  list-style: none;
+}
+
+.cable-reference__entry summary::-webkit-details-marker {
+  display: none;
+}
+
+.cable-reference__heading {
+  display: grid;
+  gap: 0.3rem;
+}
+
+.cable-reference__heading strong {
+  font-size: 1.18rem;
+}
+
+.cable-reference__heading > span,
+.cable-reference__properties dt,
+.cable-reference__sources > span {
+  color: var(--muted);
+}
+
+.cable-reference__chevron {
+  flex: 0 0 0.55rem;
+  height: 0.55rem;
+  margin-inline-end: 0.25rem;
+  border-inline-end: 2px solid currentColor;
+  border-block-end: 2px solid currentColor;
+  transform: rotate(45deg);
+}
+
+.cable-reference__entry[open] .cable-reference__chevron {
+  transform: rotate(225deg);
+}
+
+.cable-reference__entry-body {
+  padding: 0 1.15rem 1.15rem;
+}
+
+.cable-reference__status {
+  font-weight: 650;
+}
+
+.cable-reference__properties {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 0.85rem;
+  margin: 1rem 0;
+}
+
+.cable-reference__properties > div {
+  padding: 0.65rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 0.6rem;
+}
+
+.cable-reference__properties dd {
+  margin: 0.2rem 0 0;
+}
+
+.cable-reference__sources {
+  display: grid;
+  gap: 0.4rem;
+}
+
+.cable-reference__sources > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem 1rem;
+}
+
+.cable-reference a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.cable-reference :is(a, summary, input):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}

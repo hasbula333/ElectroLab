@@ -1,0 +1,17 @@
+{
+  "id": "./",
+  "name": "ЭлектроLab — инженерный калькулятор электрика",
+  "short_name": "ЭлектроLab",
+  "description": "Инженерные расчёты кабелей, нагрузки и электрической защиты",
+  "lang": "ru",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#101114",
+  "theme_color": "#101114",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

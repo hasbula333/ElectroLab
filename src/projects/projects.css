@@ -1,0 +1,180 @@
+.project-page {
+  display: grid;
+  gap: 1.25rem;
+  min-width: 0;
+}
+
+.project-header,
+.project-row {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.project-header {
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.project-header h1,
+.project-panel h2 {
+  margin: 0;
+}
+
+.project-header p,
+.project-panel p {
+  margin-block: .5rem;
+  color: var(--muted);
+}
+
+.project-panel {
+  display: grid;
+  min-width: 0;
+  gap: 1rem;
+  padding: clamp(1rem, 3vw, 1.5rem);
+}
+
+.project-row-wrap {
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.project-row > .project-field {
+  flex: 1;
+}
+
+.project-grid,
+.project-device {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  align-items: end;
+  gap: .75rem;
+}
+
+.project-field {
+  min-width: 0;
+  display: grid;
+  gap: .35rem;
+  font-size: .88rem;
+  color: var(--muted);
+}
+
+.project-field input,
+.project-field select {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: 2.6rem;
+  border: 1px solid var(--border);
+  border-radius: .5rem;
+  padding: .5rem .7rem;
+  color: var(--text);
+  background: var(--bg);
+  font: inherit;
+}
+
+.project-field :is(input, select):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.project-floor,
+.project-room,
+.project-group {
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: .75rem;
+  padding: clamp(.65rem, 1.5vw, 1rem);
+}
+
+.project-floor > summary {
+  margin-bottom: .85rem;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.project-page summary {
+  cursor: pointer;
+}
+
+.project-room,
+.project-group,
+.project-devices {
+  display: grid;
+  gap: .85rem;
+}
+
+.project-room,
+.project-floor > button {
+  margin-top: .75rem;
+}
+
+.project-group {
+  background: var(--surface);
+}
+
+.project-delete {
+  justify-self: start;
+  white-space: nowrap;
+}
+
+.project-note {
+  padding: .7rem .85rem;
+  border-inline-start: .2rem solid var(--accent);
+  overflow-wrap: anywhere;
+}
+
+.project-cable-details p {
+  margin-bottom: .75rem;
+}
+
+.project-phases {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: .5rem;
+}
+
+.project-phases > div {
+  display: grid;
+  gap: .35rem;
+  border: 1px solid var(--border);
+  padding: .65rem;
+  border-radius: .5rem;
+}
+
+.project-phases span {
+  font-size: .82rem;
+  color: var(--muted);
+}
+
+.project-table-wrap {
+  min-width: 0;
+  overflow: auto;
+}
+
+.project-table-wrap table {
+  width: 100%;
+  min-width: 40rem;
+  border-collapse: collapse;
+}
+
+.project-table-wrap th,
+.project-table-wrap td {
+  padding: .65rem .5rem;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--border);
+}
+
+.project-table-wrap tbody th {
+  max-width: 24rem;
+  overflow-wrap: anywhere;
+}
+
+.project-table-wrap tbody details {
+  margin-top: .35rem;
+  color: var(--muted);
+  font-size: .85rem;
+  font-weight: 400;
+}

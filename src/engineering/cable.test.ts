@@ -84,9 +84,12 @@ describe('Нормализация нагрузки', () => {
   })
 
   it('показывает ток с одновременностью и расчётный ток с запасом', () => {
-    const result = calculateCable(input({ loadMode: 'current', currentA: 20, simultaneity: 0.75, reserveFactor: 1.2 }))
-    expect(result.loadCurrentA).toBe(15)
-    expect(result.designCurrentA).toBe(18)
+    const values = input({ voltageV: 230, power: 4.6, powerUnit: 'kW', simultaneity: 0.75, reserveFactor: 1.2 })
+    expect(calculateCable(values).loadCurrentA).toBe(15)
+    expect(calculateCable(values).designCurrentA).toBe(18)
+    const measured = calculateCable({ ...values, loadMode: 'current', currentA: 20 })
+    expect(measured.loadCurrentA).toBe(20)
+    expect(measured.designCurrentA).toBe(24)
   })
 
   it('проверяет малые нагрузки, переполнение и повреждённые единицы из сохранённого расчёта', () => {
