@@ -95,3 +95,34 @@ test('темы и CSV сохраняют данные расчёта', async ({ 
   await expect(page.getByText('Паспорт автомата', { exact: true })).toBeVisible()
   await expect(page.getByLabel('Номинал In')).toBeVisible()
 })
+
+test('все маршруты и ресурсы сборки', async ({ page, request }) => {
+  test.setTimeout(90_000)
+  const pageErrors: string[] = []
+  page.on('pageerror', error => pageErrors.push(error.message))
+  await page.goto('./#/calculators')
+  await expect(page.getByRole('heading', { name: 'Калькуляторы', exact: true })).toBeVisible()
+  const links = await page.locator('.module-card h3 a').evaluateAll(elements => elements.map(element => ({
+    destination: (element as HTMLAnchorElement).href, title: element.textContent?.trim() ?? '',
+  })))
+  expect(links).toHaveLength(47)
+  expect(new Set(links.map(link => link.destination)).size).toBe(47)
+  for (const { destination, title } of links) {
+    await page.goto(destination)
+    await expect(page.getByRole('heading', { name: title, exact: true, level: 1 })).toBeVisible()
+    await expect(page.locator('.module-parameters input, .module-parameters select, .module-parameters textarea').first()).toBeVisible()
+  }
+  await page.goto('./#/method')
+  await expect(page.getByRole('heading', { name: 'Методика расчётов' })).toBeVisible()
+  await expect(page.getByText('Доступно офлайн')).toBeAttached()
+  const files = await page.evaluate(async () => {
+    const names = (await caches.keys()).filter(name => name.startsWith('electrolab:'))
+    const scope = (await navigator.serviceWorker.ready).scope
+    const urls = (await Promise.all(names.map(async name => (await (await caches.open(name)).keys()).map(request => request.url)))).flat()
+    return [...new Set(urls.filter(url => url.startsWith(scope)))].sort()
+  })
+  expect(files.length).toBeGreaterThanOrEqual(19)
+  const unavailable = await Promise.all(files.map(async url => (await request.get(url)).ok() ? null : url))
+  expect(unavailable.filter(Boolean)).toEqual([])
+  expect(pageErrors).toEqual([])
+})

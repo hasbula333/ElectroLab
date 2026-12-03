@@ -25,6 +25,8 @@ jobs:
           path: dist
   deploy:
     needs: verify
+    outputs:
+      page_url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
     permissions:
       pages: write
@@ -36,3 +38,20 @@ jobs:
       - name: Выпуск
         id: deployment
         uses: actions/deploy-pages@v4
+  smoke:
+    needs: deploy
+    runs-on: ubuntu-latest
+    env:
+      ELECTROLAB_PUBLISHED_URL: ${{ needs.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Проверка опубликованного сайта
+        run: |
+          test -n "$ELECTROLAB_PUBLISHED_URL"
+          npm run e2e
