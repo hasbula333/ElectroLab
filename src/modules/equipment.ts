@@ -105,10 +105,11 @@ export const equipmentModules = [
     }
     const voltage = positive(n('phaseVoltage'), 'Фазное напряжение')
     const amps = powers.map(({ watts, vars }) => Math.hypot(watts, vars) / voltage)
-    const { imbalance } = phaseImbalance(amps)
+    const { mean, imbalance } = phaseImbalance(amps)
     return result([...amps.map((value, index) => output(`Ток ${currents[index]}`, value, 'А')),
-      output('Максимальное отклонение от среднего', imbalance, '%')], [
+      output('Максимальное отклонение от среднего', mean === 0 ? 'Нагрузка отсутствует' : imbalance, mean > 0 ? '%' : undefined)], [
       'Iф = √[(ΣPф)² + (ΣQф)²] / Uф. Реактивная мощность индуктивной нагрузки положительна, ёмкостной отрицательна.',
+      'Модель предполагает синусоидальный режим и одинаковые фазные напряжения. Ток нейтрали и гармоники требуют отдельной оценки.',
     ])
   }),
   equipment(30, 'phase-imbalance', 'Неравномерность фазной нагрузки', 'Сравнить действующие фазные токи по максимальному отклонению от среднего.', [
