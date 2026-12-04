@@ -26,6 +26,7 @@ export interface ProtectionInput {
 
 export interface CableInput {
   catalogueId?: string
+  simpleRoute?: string
   catalogueConditionsConfirmed?: boolean
   residentialCircuit?: 'general' | 'lighting' | 'socket' | 'cooker'
   supply: Supply

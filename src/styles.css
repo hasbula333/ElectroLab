@@ -167,6 +167,11 @@ details[open] > summary svg { transform: rotate(180deg); }
 .catalogue-conditions p { margin: 0; overflow-wrap: anywhere; }
 .catalogue-confirm { display: flex; align-items: flex-start; gap: 8px; min-height: 34px; }
 .catalogue-confirm input { flex: 0 0 auto; margin: 3px 0 0; }
+.route-example { display: flex; align-items: center; gap: 10px; margin-block: 8px; }
+.route-picture { position: relative; flex: 0 0 48px; height: 28px; border-bottom: 5px solid var(--border); }
+.route-picture i { position: absolute; inset: 9px 5px auto; height: 5px; background: var(--chart-accent); border-radius: 6px; }
+.route-B2, .route-A2 { border: 2px solid var(--muted); border-radius: 16px; }
+.route-A2 { background: repeating-linear-gradient(45deg, var(--surface-2) 0 4px, var(--border) 4px 7px); }
 .cable-section { scroll-margin-block: 12px; }
 .cable-mobile-jump { display: none; }
 .check-result { padding-top: 7px; font-size: 12px; }

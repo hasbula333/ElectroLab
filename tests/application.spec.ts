@@ -1,5 +1,18 @@
 import { test, expect } from '@playwright/test'
 
+test('простой подбор работает без марки и останавливается для неизвестной трассы', async ({ page }) => {
+  await page.goto('./')
+  await expect(page.getByRole('button', { name: 'Простой', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  const route = page.getByRole('combobox', { name: /^Как проложен кабель/ })
+  await route.selectOption('C')
+  await expect(page.getByTestId('recommended-section')).toHaveText('2,5')
+  await expect(page.getByRole('combobox', { name: 'Исполнение из справочника' })).toHaveValue('')
+  await expect(page.getByText('Сравнить ближайшие сечения')).toBeVisible()
+  await route.selectOption('')
+  await expect(page.getByTestId('recommended-section')).toHaveText('—')
+  await expect(page.locator('.warning-block')).toContainText('Укажите известный способ прокладки')
+})
+
 test('основная форма пересчитывается и требует подтверждения данных', async ({ page }) => {
   await page.goto('./')
   await expect(page.getByRole('heading', { name: 'Подбор сечения кабеля' })).toBeVisible()

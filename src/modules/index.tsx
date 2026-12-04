@@ -4,6 +4,7 @@ import { copyReport, createShareUrl, downloadCsv, downloadPdf, shareReport, type
 import { listFavorites, saveHistory, setFavorite } from '../storage/db'
 import { Field } from '../ui'
 import { equipmentPresets } from './general'
+import { moduleExamples } from './examples'
 import { format, initialForm, type Calculator as CalculatorModule, type Calculation, type Field as FieldDefinition, type FormValues } from './model'
 import { modules } from './registry'
 import './modules.css'
@@ -134,6 +135,7 @@ function ModulePage({ module, initialInput }: { module: CalculatorModule; initia
   const [values, setValues] = useState(() => initialForm(module.fields, initialInput))
   const [feedback, setFeedback] = useState('')
   const [busy, setBusy] = useState(false)
+  const [example, setExample] = useState(false)
   const favorites = useFavorites()
   const { calculated, problem } = evaluate(module, values)
   const report: Report | null = calculated ? {
@@ -148,11 +150,11 @@ function ModulePage({ module, initialInput }: { module: CalculatorModule; initia
       { title: 'Результаты расчёта', rows: [{ label: 'Статус', value: statuses[calculated.status] },
         ...calculated.values.map((reading) => ({ label: reading.label, value: readingText(reading) }))] },
     ],
-    notes: calculated.notes,
+    notes: example ? ['Учебный пример с условными исходными данными.', ...calculated.notes] : calculated.notes,
   } : null
 
   async function run(action: 'save' | 'copy' | 'csv' | 'pdf' | 'share') {
-    if (!calculated || !report) return
+    if (!calculated || !report || (example && (action === 'save' || action === 'share'))) return
     setBusy(true)
     setFeedback('')
     try {
@@ -187,10 +189,14 @@ function ModulePage({ module, initialInput }: { module: CalculatorModule; initia
       <section className="panel parameters module-parameters">
         <div className="panel-heading"><span className="leading-icon"><SlidersHorizontal size={19} /></span><div><h2>Параметры</h2></div>
           <button type="button" className="icon-button" aria-label="Сбросить параметры" onClick={() => {
-            setValues(initialForm(module.fields)); setFeedback('')
+            setValues(initialForm(module.fields)); setFeedback(''); setExample(false)
           }}><RotateCcw size={17} /></button>
         </div>
         <div className="control-stack">
+          <div className="action-row"><button type="button" className="button small" onClick={() => {
+            setValues(initialForm(module.fields, moduleExamples[module.id])); setExample(true)
+          }}>Попробовать учебный пример</button></div>
+          {example && <p className="small" role="status">Учебные значения можно менять. Для реального расчёта сбросьте пример и введите данные оборудования.</p>}
           {(module.number === 46 || module.number === 47) && <Field label="Добавить из предустановок" hint="Мощности примерные. Замените их значениями из паспортов.">
             <select value="" onChange={(event) => {
               const row = equipmentPresets.find(([name]) => name === event.currentTarget.value)
@@ -221,9 +227,9 @@ function ModulePage({ module, initialInput }: { module: CalculatorModule; initia
         {report && <section className="panel actions-panel module-actions">
           <h2>Сохранение и экспорт</h2>
           <div className="action-row">
-            <button type="button" className="button primary" disabled={busy} onClick={() => { void run('save') }}><History size={15} /> Сохранить</button>
+            <button type="button" className="button primary" disabled={busy || example} onClick={() => { void run('save') }}><History size={15} /> Сохранить</button>
             <button type="button" className="button" disabled={busy} onClick={() => { void run('copy') }}><Copy size={15} /> Копировать</button>
-            <button type="button" className="button" disabled={busy} onClick={() => { void run('share') }}><Share2 size={15} /> Поделиться</button>
+            <button type="button" className="button" disabled={busy || example} onClick={() => { void run('share') }}><Share2 size={15} /> Поделиться</button>
             <button type="button" className="button" disabled={busy} onClick={() => { void run('pdf') }}><Download size={15} /> PDF</button>
             <button type="button" className="button" disabled={busy} onClick={() => { void run('csv') }}><Download size={15} /> CSV</button>
             <button type="button" className="button" onClick={() => window.print()}><Printer size={15} /> Печать</button>

@@ -25,7 +25,7 @@ interface CatalogueCable {
   entries: readonly CatalogueEntry[]
 }
 
-export const CATALOGUE_DATA_VERSION = 'catalogue-2026-12-04.1'
+export const CATALOGUE_DATA_VERSION = 'catalogue-2026-12-04.2'
 
 const methodCConditions = 'РФ, 50 Гц, стационарная цепь. Кабель закреплён на поверхности стены или ближе 0,3 его диаметра. Однотипные, одинаково нагруженные кабели уложены вплотную в один слой. Без потолочной прокладки, трубы, теплоизоляции и брони. Пожарная пригодность, защита и условия оконцевания проверяются отдельно.'
 const methodCSources = 'ГОСТ Р 50571.5.52-2011 (ИУС 8-2018 и 8-2025), табл. А.52.3 поз. 20, В.52.14, В.52.17 строка 2. R20: ГОСТ 22483-2021 (ИУС 4-2022 и 7-2022), табл. 3–4.'
@@ -115,8 +115,55 @@ export const CATALOGUE_CABLES: readonly CatalogueCable[] = [
   },
 ]
 
+export const SIMPLE_ROUTES = [
+  { method: 'C', installation: 'open', label: 'Кабель закреплён на стене', column: 6 },
+  { method: 'B2', installation: 'pipe', label: 'Кабель в трубе на поверхности стены', column: 5 },
+  { method: 'A2', installation: 'insulation', label: 'Кабель в трубе внутри утеплённой стены', column: 3 },
+] as const
+
+// Сечение, R20, допустимый ток для C, B2 и A2 соответственно.
+const referenceRows = [
+  { supply: 'ac1', material: 'copper', table: 'В.52.2', rows: [[1.5, 12.1, 19.5, 16.5, 14], [2.5, 7.41, 27, 23, 18.5], [4, 4.61, 36, 30, 25], [6, 3.08, 46, 38, 32], [10, 1.83, 63, 52, 43], [16, 1.15, 85, 69, 57]] },
+  { supply: 'ac3', material: 'copper', table: 'В.52.4', rows: [[1.5, 12.1, 17.5, 15, 13], [2.5, 7.41, 24, 20, 17.5], [4, 4.61, 32, 27, 23], [6, 3.08, 41, 34, 29], [10, 1.83, 57, 46, 39], [16, 1.15, 76, 62, 52]] },
+  { supply: 'ac1', material: 'aluminium', table: 'В.52.2', rows: [[10, 3.08, 49, 41, 33], [16, 1.91, 66, 54, 44], [25, 1.20, 83, 71, 58], [35, 0.868, 103, 86, 71]] },
+  { supply: 'ac3', material: 'aluminium', table: 'В.52.4', rows: [[10, 3.08, 44, 36, 31], [16, 1.91, 59, 48, 41], [25, 1.20, 73, 62, 53], [35, 0.868, 90, 77, 65]] },
+] as const
+
+export const REFERENCE_CABLES: readonly CatalogueCable[] = referenceRows.flatMap(data =>
+  SIMPLE_ROUTES.map((route, index) => ({
+    ...methodC,
+    id: `reference-${data.supply}-${data.material}-${route.method}`,
+    name: `Небронированный многожильный кабель с ПВХ, ${data.material === 'copper' ? 'медь' : 'электротехнический алюминий'}`,
+    source: `ГОСТ Р 50571.5.52-2011, ИУС 8-2018 и 8-2025, ${data.table}, графа ${route.column}, В.52.1 и В.52.14. R20: ГОСТ 22483-2021, табл. 3–4.`,
+    url: 'https://protect.gost.ru/gost/details/9ad936e3-1370-4745-a211-ad1c7737bb68',
+    conditions: `${route.label}. Одна цепь, 50 Гц, без соседних кабелей и прямого солнца. ПВХ, класс жилы 1/2, предел 70 °C. Применимость конкретной марки и пожарные требования проверяются отдельно.`,
+    supply: data.supply, material: data.material, cores: data.supply === 'ac1' ? 3 : 5,
+    maxVoltageV: data.supply === 'ac1' ? 380 : 660,
+    installation: route.installation,
+    groupFactors: { 1: 1 },
+    entries: data.rows.map(([sectionMm2, resistance20OhmKm, ...currents]) =>
+      ({ sectionMm2, resistance20OhmKm, ampacityA: currents[index] ?? null })),
+  })))
+
 export function findCatalogueCable(id: string | undefined) {
-  return CATALOGUE_CABLES.find(cable => cable.id === id)
+  return CATALOGUE_CABLES.find(cable => cable.id === id) ?? REFERENCE_CABLES.find(cable => cable.id === id)
+}
+
+export function simpleCableInput(input: CableInput, route: string): CableInput {
+  if (!route || input.catalogueId || input.verifiedProfile) return input
+  if (input.material === 'aluminium' && input.residentialCircuit && input.residentialCircuit !== 'general') return input
+  const installation = SIMPLE_ROUTES.find(item => item.method === route)?.installation
+  const cable = input.supply === 'dc' && input.material === 'copper' && installation === 'open'
+    ? findCatalogueCable('kkz-vvg-p-dc')
+    : REFERENCE_CABLES.find(item => item.supply === input.supply && item.material === input.material && item.installation === installation)
+  if (!cable || input.voltageV > cable.maxVoltageV) return { ...input, maxDropPct: 3 }
+  return {
+    ...applyCatalogueCable(input, cable.id),
+    voltageV: input.voltageV,
+    residentialCircuit: input.residentialCircuit,
+    catalogueConditionsConfirmed: true,
+    maxDropPct: input.residentialCircuit === 'socket' || input.residentialCircuit === 'cooker' ? 5 : 3,
+  }
 }
 
 export function applyCatalogueCable(input: CableInput, id: string): CableInput {

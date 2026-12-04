@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { calculateCable, DEFAULT_CABLE_INPUT, evaluateSection } from './index'
-import { applyCatalogueCable, resolveCatalogueEntries } from './catalogue'
+import { applyCatalogueCable, resolveCatalogueEntries, simpleCableInput } from './catalogue'
 import type { CableInput } from './types'
 
 function catalogueLine(id: string, changes: Partial<CableInput> = {}): CableInput {
@@ -12,6 +12,18 @@ function catalogueLine(id: string, changes: Partial<CableInput> = {}): CableInpu
 }
 
 describe('Каталог 0.1.1 и область его применения', () => {
+  it('подбирает разные минимумы по нагреву для стены, трубы и теплоизоляции', () => {
+    const input = { ...DEFAULT_CABLE_INPUT, lengthM: 10, loadMode: 'current' as const, currentA: 24 }
+    expect(['C', 'B2', 'A2'].map(route => calculateCable(simpleCableInput(input, route)).thermalSection)).toEqual([2.5, 4, 4])
+    expect(calculateCable(simpleCableInput(input, '')).profileCandidateSection).toBeNull()
+    expect(calculateCable(simpleCableInput({ ...input, voltageV: 900 }, 'C')).thermalSection).toBeNull()
+  })
+
+  it('применяет минимум розеточной линии только к медному сценарию', () => {
+    const input = { ...DEFAULT_CABLE_INPUT, residentialCircuit: 'socket' as const }
+    expect(calculateCable(simpleCableInput(input, 'C')).normativeSection).toBe(2.5)
+    expect(calculateCable(simpleCableInput({ ...input, material: 'aluminium' }, 'C')).thermalSection).toBeNull()
+  })
   it('применяет обе поправки до сравнения на пороге для однофазной медной линии', () => {
     const line = catalogueLine('kkz-vvg-p-lsltx-ac1', {
       currentA: 20, ambientTempC: 40, groupCount: 2, residentialCircuit: 'socket',
