@@ -193,7 +193,9 @@ describe('Выбор сечения по явно заданному профи�
     })
     expect(calculateCable(values).breaker?.nominalA).toBe(16)
     expect(calculateCable(values).checks.find(check => check.id === 'short-circuit')?.status).toBe('pending')
-    const i2TooHigh = { ...values, protection: { nominalA: 16, operatingCurrentA: 30, source: 'Синтетический пример' } }
+    const requiresLargerSection = { ...values, protection: { nominalA: 16, operatingCurrentA: 30, source: 'Синтетический пример' } }
+    expect(calculateCable(requiresLargerSection).recommendedSection).toBe(4)
+    const i2TooHigh = { ...values, protection: { nominalA: 16, operatingCurrentA: 60, source: 'Синтетический пример' } }
     expect(calculateCable(i2TooHigh).breaker).toBeNull()
     expect(calculateCable(i2TooHigh).checks.find(check => check.id === 'overload')?.status).toBe('failed')
   })

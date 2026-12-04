@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import {
-  referenceAccessCheck,
   searchCableReferences,
   standardsCatalog,
   type CableProperties,
 } from './data'
+import { referenceAccessCheck } from './profiles'
 import './reference.css'
 
 const properties: [keyof CableProperties, string][] = [
@@ -13,19 +13,21 @@ const properties: [keyof CableProperties, string][] = [
   ['sheath', 'Оболочка'],
   ['voltage', 'Рабочее напряжение'],
   ['temperature', 'Допустимая температура жилы'],
-  ['sections', 'Доступные сечения'],
+  ['sections', 'Жилы и сечение'],
+  ['dcResistance', 'Сопротивление жилы постоянному току при 20 °C'],
+  ['currentRating', 'Токовая нагрузка в условиях источника'],
   ['application', 'Область применения'],
   ['limitations', 'Ограничения использования'],
   ['installation', 'Допустимые способы прокладки'],
 ]
 
-function ProfileProperties({ values }: { values?: CableProperties }) {
+function ProfileProperties({ values }: { values: CableProperties }) {
   return (
     <dl className="cable-reference__properties">
-      {properties.map(([key, label]) => (
+      {properties.filter(([key]) => values[key]).map(([key, label]) => (
         <div key={key}>
           <dt>{label}</dt>
-          <dd>{values?.[key] ?? 'Требуется паспорт изделия'}</dd>
+          <dd>{values[key]}</dd>
         </div>
       ))}
     </dl>
@@ -44,14 +46,13 @@ export default function CableReference() {
       </header>
 
       <aside className="cable-reference__notice">
-        <strong>Доступ к техническим источникам ограничен</strong>
-        <p>При проверке {referenceAccessCheck} среда не получила доступ к каталогам производителей
-          и Федеральному информационному фонду стандартов. Паспортные параметры показаны только
-          для проверенных исполнений. Указанные обозначения документов служат для поиска.</p>
+        <strong>Данные по конкретным исполнениям</strong>
+        <p>Источники проверены {referenceAccessCheck} Перед применением сверьте изготовителя,
+          маркировку, число жил и условия прокладки с паспортом вашего изделия.</p>
       </aside>
 
       <div className="cable-reference__filters">
-        <label htmlFor="cable-reference-search">Поиск по марке или документу</label>
+        <label htmlFor="cable-reference-search">Поиск по марке, изготовителю или документу</label>
         <input
           id="cable-reference-search"
           value={query}
@@ -74,20 +75,26 @@ export default function CableReference() {
               <span className="cable-reference__chevron" aria-hidden="true" />
             </summary>
             <div className="cable-reference__entry-body">
-              {cable.profiles.length === 0 && (
-                <>
-                  <p className="cable-reference__status">Паспортные данные не подтверждены</p>
-                  <ProfileProperties />
-                </>
-              )}
+              {cable.profiles.length === 0 && <p>Для характеристик нужен паспорт изделия.</p>}
               {cable.profiles.map((profile) => (
-                <section key={profile.url} className="cable-reference__profile">
-                  <h2>{profile.edition}</h2>
-                  <p>{profile.scope}</p>
+                <section key={profile.label + profile.manufacturer} className="cable-reference__profile">
+                  <h2>{profile.label}</h2>
+                  <p className="cable-reference__manufacturer">{profile.manufacturer}</p>
                   <ProfileProperties values={profile.properties} />
-                  <p>Проверено {profile.checkedAt}.{' '}
-                    <a href={profile.url} target="_blank" rel="noreferrer">Технический источник</a>
-                  </p>
+                  <div className="cable-reference__sources">
+                    <a href={profile.url} target="_blank" rel="noreferrer">{profile.edition}</a>
+                    <span>{profile.locator}</span>
+                    {profile.supplementarySource && (
+                      <a href={profile.supplementarySource.url} target="_blank" rel="noreferrer">
+                        {profile.supplementarySource.title}
+                      </a>
+                    )}
+                  </div>
+                  {profile.calculationProfileId && (
+                    <a className="cable-reference__calculator" href={`#/cable?catalogue=${profile.calculationProfileId}`}>
+                      Выбрать в калькуляторе
+                    </a>
+                  )}
                 </section>
               ))}
               <p>{cable.verify}</p>

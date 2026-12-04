@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { BookOpen, Cable, Calculator, ChevronRight, CircleHelp, Clock3, Download, FolderOpen, Menu, Monitor, Moon, Scale, Star, Sun, WifiOff, X, Zap } from 'lucide-react'
 import CableCalculator from './CableCalculator'
 import { usePwa } from './pwa/usePwa'
@@ -37,9 +37,9 @@ function Method() {
       <h2>Сопротивление и потери</h2><p>R(T) = R20 × [1 + α × (T − 20)]. Если паспортное R20 отсутствует, расчёт ρ × L/S даёт ориентировочную оценку. Потери равны I²R на каждую нагруженную жилу. Расчётная температура жилы вводится пользователем.</p>
       <h2>Падение напряжения</h2><p>Для DC ΔU ≈ 2IR, для однофазного переменного тока ΔU ≈ 2I(R cos φ + X sin φ), для симметричного трёхфазного — √3I(R cos φ + X sin φ). R и X приведены к длине трассы одной жилы. Знак реактивной составляющей зависит от характера нагрузки.</p>
       <h2>Сечение и защита</h2><p>Предварительный выбор учитывает длительный допустимый ток, падение напряжения и применимый минимум. Условия перегрузки, отключения при КЗ, отключающей способности и термостойкости проверяются отдельно.</p>
-      <h2>Статус нормативных данных</h2><p>В текущей версии используйте данные паспорта и применимого документа для конкретного кабеля и трассы. Проверка актуальности и наполнение нормативных таблиц зависят от доступа к первоисточникам.</p>
+      <h2>Статус нормативных данных</h2><p>Встроенные профили охватывают конкретные кабели и условия. Для прокладки C используются строки ГОСТ Р 50571.5.52-2011, а приложение G даёт справочную оценку отклонения. Для других условий можно ввести данные паспорта и применимого документа вручную.</p>
       <ul><li><a href="https://protect.gost.ru/">Федеральный информационный фонд стандартов</a></li><li><a href="https://webstore.iec.ch/">Каталог IEC</a></li><li><a href="https://minenergo.gov.ru/">Минэнерго России</a></li></ul>
-      <div className="warning-block"><CircleHelp size={18}/><p>Версия 0.1.0 Beta. Нормативная сверка и независимая инженерная проверка ожидаются. Перед использованием в проекте нужна проверка квалифицированным специалистом.</p></div>
+      <div className="warning-block"><CircleHelp size={18}/><p>Версия {__APP_VERSION__} Beta. Перед использованием в проекте нужна независимая проверка квалифицированным специалистом.</p></div>
     </div>
   </section>
 }
@@ -90,6 +90,8 @@ function History({ open }: { open: (entry: HistoryEntry) => void }) {
 export default function App() {
   const [route, setRoute] = useState(currentRoute)
   const [mobileOpen, setMobileOpen] = useState(false)
+  const menuToggle = useRef<HTMLButtonElement>(null)
+  const sidebar = useRef<HTMLElement>(null)
   const [theme, setTheme] = useState<Theme>(() => availableThemes.find(item => item === localGet('theme')) ?? 'system')
   const [selected, setSelected] = useState<HistoryEntry | undefined>()
   const [cableFavorite, setCableFavorite] = useState(false)
@@ -100,6 +102,23 @@ export default function App() {
     window.addEventListener('hashchange', changed)
     return () => window.removeEventListener('hashchange', changed)
   }, [])
+  useEffect(() => {
+    if (!mobileOpen) return
+    const mobile = window.matchMedia('(max-width: 980px)')
+    sidebar.current?.querySelector<HTMLAnchorElement>('[aria-current="page"]')?.focus()
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key !== 'Escape') return
+      setMobileOpen(false)
+      menuToggle.current?.focus()
+    }
+    function closeOnResize() { if (!mobile.matches) setMobileOpen(false) }
+    window.addEventListener('keydown', closeOnEscape)
+    mobile.addEventListener('change', closeOnResize)
+    return () => {
+      window.removeEventListener('keydown', closeOnEscape)
+      mobile.removeEventListener('change', closeOnResize)
+    }
+  }, [mobileOpen])
   useEffect(() => {
     document.documentElement.dataset.theme = theme
     localSet('theme', theme)
@@ -115,6 +134,8 @@ export default function App() {
   const itemId = route.path === '/cable' ? 'cable' : moduleId
   const fromHistory = selected?.calculatorId === itemId && route.hash.includes(`history=${selected?.id}`) ? selected : undefined
   const openedInput = fromHistory?.input ?? (shared?.calculatorId === itemId ? shared?.input : undefined)
+  const queryStart = route.hash.indexOf('?')
+  const catalogueId = queryStart < 0 ? undefined : new URLSearchParams(route.hash.slice(queryStart + 1)).get('catalogue') ?? undefined
   const ThemeIcon = themeIcons[theme]
   function open(entry: HistoryEntry) {
     setSelected(entry)
@@ -123,7 +144,7 @@ export default function App() {
   async function toggleCableFavorite() {
     try { await setFavorite('cable', !cableFavorite); setCableFavorite(!cableFavorite) } catch { setAppNotice('Избранное недоступно в этом браузере.') }
   }
-  const mainContent = activeSection === '/cable' ? <CableCalculator key={route.hash} initialInput={openedInput} />
+  const mainContent = activeSection === '/cable' ? <CableCalculator key={route.hash} initialInput={openedInput} catalogueId={catalogueId} />
     : activeSection === '/calculators' ? <Modules key={route.hash} id={moduleId} initialInput={openedInput} />
     : activeSection === '/projects' ? <Projects />
     : activeSection === '/reference' ? <CableReference />
@@ -132,17 +153,17 @@ export default function App() {
     : <div className="panel empty-panel"><h1>Страница не найдена</h1><a className="button primary" href="#/cable">К главному калькулятору</a></div>
   return <div className="app-shell">
     <a className="skip-link" href="#main-content" onClick={event => { event.preventDefault(); document.getElementById('main-content')?.focus() }}>К содержанию</a>
-    {mobileOpen && <button className="nav-overlay" aria-label="Закрыть меню" onClick={() => setMobileOpen(false)}/>}
-    <aside className={`sidebar ${mobileOpen ? 'sidebar-open' : ''}`}>
+    {mobileOpen && <button className="nav-overlay" aria-label="Закрыть меню" onClick={() => { setMobileOpen(false); menuToggle.current?.focus() }}/>}
+    <aside ref={sidebar} id="main-sidebar" className={`sidebar ${mobileOpen ? 'sidebar-open' : ''}`}>
       <a className="brand" href="#/cable" onClick={() => setMobileOpen(false)}>
         <img src={import.meta.env.BASE_URL + 'icons/electrolab.svg'} alt="" width="42" height="42" />
         <span><strong>Электро<span>Lab</span></strong><small>Инженерный калькулятор</small></span>
       </a>
       <nav className="side-nav" aria-label="Основная навигация">
         <p>Инструменты</p>
-        {navigation.slice(0, 3).map(({ path, title, icon: Icon }) => <a key={path} href={`#${path}`} aria-current={path === activeSection ? 'page' : undefined}><Icon size={18}/>{title}{path === activeSection && <ChevronRight size={15} className="nav-arrow"/>}</a>)}
+        {navigation.slice(0, 3).map(({ path, title, icon: Icon }) => <a key={path} href={`#${path}`} onClick={() => setMobileOpen(false)} aria-current={path === activeSection ? 'page' : undefined}><Icon size={18}/>{title}{path === activeSection && <ChevronRight size={15} className="nav-arrow"/>}</a>)}
         <p>Рабочее пространство</p>
-        {navigation.slice(3).map(({ path, title, icon: Icon }) => <a key={path} href={`#${path}`} aria-current={path === activeSection ? 'page' : undefined}><Icon size={18}/>{title}{path === activeSection && <ChevronRight size={15} className="nav-arrow"/>}</a>)}
+        {navigation.slice(3).map(({ path, title, icon: Icon }) => <a key={path} href={`#${path}`} onClick={() => setMobileOpen(false)} aria-current={path === activeSection ? 'page' : undefined}><Icon size={18}/>{title}{path === activeSection && <ChevronRight size={15} className="nav-arrow"/>}</a>)}
         {cableFavorite && <><p>Избранное</p><a href="#/cable"><Star size={16}/> Подбор сечения</a></>}
       </nav>
       <div className="sidebar-bottom">
@@ -152,7 +173,7 @@ export default function App() {
     </aside>
     <div className="workspace">
       <header className="topbar">
-        <div className="topbar-title"><button className="icon-button mobile-menu" aria-label="Открыть меню" aria-expanded={mobileOpen} onClick={() => setMobileOpen(!mobileOpen)}><Menu size={22}/></button><Zap size={17}/><span className="topbar-context">Инженерное рабочее пространство</span><strong className="mobile-brand">ЭлектроLab</strong></div>
+        <div className="topbar-title"><button ref={menuToggle} className="icon-button mobile-menu" aria-label="Открыть меню" aria-expanded={mobileOpen} aria-controls="main-sidebar" onClick={() => setMobileOpen(!mobileOpen)}><Menu size={22}/></button><Zap size={17}/><span className="topbar-context">Инженерное рабочее пространство</span><strong className="mobile-brand">ЭлектроLab</strong></div>
         <div className="topbar-actions">
           {activeSection === '/cable' && <button className="icon-button" title={cableFavorite ? 'Убрать из избранного' : 'В избранное'} aria-label="Главный калькулятор в избранном" aria-pressed={cableFavorite} onClick={() => { void toggleCableFavorite() }}><Star size={18} fill={cableFavorite ? 'currentColor' : 'none'}/></button>}
           <button className="icon-button theme-button" title={`Тема: ${themeNames[theme]}`} aria-label={`Тема: ${themeNames[theme]}. Переключить`} onClick={() => setTheme(availableThemes[(availableThemes.indexOf(theme) + 1) % availableThemes.length] ?? 'system')}><ThemeIcon size={18}/></button>
