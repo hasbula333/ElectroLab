@@ -187,7 +187,7 @@ export default function CableCalculator({ initialInput, catalogueId }: { initial
   const guidedSection = guided && activeCatalogue?.id === residentialCatalogueId ? result.profileCandidateSection : null
   const metrics = guided && guidedSection === null ? null : result.metrics
   const guidedHint = input.installation !== 'open'
-    ? 'Для этого способа прокладки нет проверенного профиля. Уточните, закреплён ли кабель открыто на стене, без трубы и теплоизоляции.'
+    ? 'Для этого способа прокладки нет проверенного профиля в простом сценарии. Уточните, закреплён ли кабель открыто на стене, без трубы и теплоизоляции.'
     : !input.catalogueConditionsConfirmed
       ? 'Подтвердите условия прокладки, температуру и исполнение кабеля.'
       : result.status === 'invalid'
@@ -361,7 +361,7 @@ export default function CableCalculator({ initialInput, catalogueId }: { initial
             <p className="small">{catalogue.conditions}</p>
             <label className="catalogue-confirm small"><input type="checkbox" checked={input.catalogueConditionsConfirmed === true}
               onChange={event => set('catalogueConditionsConfirmed', event.target.checked)} /> Условия моей трассы совпадают</label>
-            {catalogue.russianMethodC && catalogue.material === 'copper' && catalogue.supply !== 'dc' && <Field label="Тип сети жилого здания">
+            {catalogue.usesGostWiringStandard && catalogue.material === 'copper' && catalogue.supply !== 'dc' && <Field label="Тип сети жилого здания">
               <select value={input.residentialCircuit ?? 'general'} onChange={event => set('residentialCircuit', event.target.value as CableInput['residentialCircuit'])}>
                 <option value="general">Общий базовый минимум</option>
                 <option value="lighting">Групповая линия освещения</option>
@@ -369,7 +369,7 @@ export default function CableCalculator({ initialInput, catalogueId }: { initial
                 {input.supply === 'ac1' && <option value="cooker">Отдельная линия однофазной электроплиты</option>}
               </select>
             </Field>}
-            <p className="small muted"><a href={catalogue.url} target="_blank" rel="noreferrer">Документ по исполнению</a>{catalogue.russianMethodC && <> · <a href="https://protect.gost.ru/gost/details/9ad936e3-1370-4745-a211-ad1c7737bb68" target="_blank" rel="noreferrer">ГОСТ по прокладке</a></>}</p>
+            <p className="small muted"><a href={catalogue.url} target="_blank" rel="noreferrer">Документ по исполнению</a>{catalogue.usesGostWiringStandard && <> · <a href="https://protect.gost.ru/gost/details/9ad936e3-1370-4745-a211-ad1c7737bb68" target="_blank" rel="noreferrer">ГОСТ по прокладке</a></>}</p>
           </div>}
           {!professional && <div className="inline-hint"><Info size={16} /><span>{input.cableType} · {input.loadedCores} нагруженных жил · среда {format(input.ambientTempC, '°C')}{input.supply !== 'dc' && ` · cos φ ${format(input.powerFactor)}`}. <button className="link-button" onClick={() => toggleProfessional(true)}>Все параметры</button></span></div>}
           {professional && <>

@@ -6,6 +6,7 @@ export type CatalogueEntry = Omit<CableProfileEntry, 'ampacityA'> & { ampacityA:
 interface CatalogueCable {
   id: string
   name: string
+  cableType?: string
   source: string
   url: string
   conditions: string
@@ -21,40 +22,73 @@ interface CatalogueCable {
   groupFactors?: Readonly<Record<number, number>>
   circuitUse: CableInput['circuitUse']
   ambientFactors?: Readonly<Record<number, number>>
-  russianMethodC?: true
+  usesGostWiringStandard?: true
   entries: readonly CatalogueEntry[]
 }
 
-export const CATALOGUE_DATA_VERSION = 'catalogue-2026-12-04.1'
+export const CATALOGUE_DATA_VERSION = 'catalogue-2026-12-05.1'
 
 const methodCConditions = 'РФ, 50 Гц, стационарная цепь. Кабель закреплён на поверхности стены или ближе 0,3 его диаметра. Однотипные, одинаково нагруженные кабели уложены вплотную в один слой. Без потолочной прокладки, трубы, теплоизоляции и брони. Пожарная пригодность, защита и условия оконцевания проверяются отдельно.'
-const methodCSources = 'ГОСТ Р 50571.5.52-2011 (ИУС 8-2018 и 8-2025), табл. А.52.3 поз. 20, В.52.14, В.52.17 строка 2. R20: ГОСТ 22483-2021 (ИУС 4-2022 и 7-2022), табл. 3–4.'
-const methodC = {
-  russianMethodC: true,
+const wiringStandard = 'ГОСТ Р 50571.5.52-2011 (ИУС 8-2018 и 8-2025)'
+const resistanceSource = 'R20: ГОСТ 22483-2021 (ИУС 4-2022 и 7-2022), табл. 3–4.'
+const methodCSources = `${wiringStandard}, табл. А.52.3 поз. 20, В.52.14, В.52.17 строка 2. ${resistanceSource}`
+const methodB2Sources = `${wiringStandard}, табл. А.52.3 поз. 5, п. В.52.6.1 b), табл. В.52.14. ${resistanceSource}`
+const pvcInstallation = {
+  usesGostWiringStandard: true,
   insulation: 'pvc',
   maxConductorTempC: 70,
   referenceAmbientC: 30,
-  installation: 'open',
   groupCount: 1,
   circuitUse: 'fixed-power',
-  conditions: methodCConditions,
   ambientFactors: { 25: 1.06, 30: 1, 35: 0.94, 40: 0.87, 45: 0.79, 50: 0.71 },
+} as const
+const methodC = {
+  ...pvcInstallation,
+  installation: 'open',
+  conditions: methodCConditions,
   groupFactors: { 1: 1, 2: 0.85, 3: 0.79, 4: 0.75, 5: 0.73, 6: 0.72, 7: 0.72, 8: 0.71, 9: 0.70 },
+} as const
+const methodB2Conditions = 'РФ, 50 Гц, способ B2 по позиции 5. Один небронированный многожильный кабель в трубе, закреплённой непосредственно на деревянной или кирпичной стене. Без других кабелей в трубе и без соседних цепей, гофры, замоноличивания, теплоизоляции, прямого нагрева солнцем и непроветриваемых вертикальных участков. Пригодность кабеля и трубы для объекта, пожарная защита и оконцевание проверяются отдельно.'
+const methodB2 = {
+  ...pvcInstallation,
+  installation: 'pipe',
+  conditions: methodB2Conditions,
 } as const
 
 const kkzCopperCatalogue = 'https://kcab.ru/wp-content/uploads/2024/12/Прайс-лист-от-20-декабря-2024-г.pdf#page=1'
+const kkzAluminiumCatalogue = 'https://kcab.ru/wp-content/uploads/2024/06/Прайс-лист-от-24-июня-2024-г.pdf#page=1'
+const copperTwoLoadedType = 'ККЗ ВВГ-Пнг(А)-LSLTx · 3 жилы · 1 фаза'
+const copperThreeLoadedType = 'ККЗ ВВГнг(А)-LSLTx · 5 жил · 3 фазы'
+const aluminiumThreeLoadedType = 'ККЗ АВВГнг(А)-LS · 4 жилы · 3 фазы'
+const aluminiumConditions = ' Нейтральный проводник рабочего тока не несёт. Только электротехнический алюминий с жилами класса 1/2, без сплавов 8030/8176.'
 const copperTwoLoaded = [
   { sectionMm2: 1.5, ampacityA: 19.5, resistance20OhmKm: 12.1 },
   { sectionMm2: 2.5, ampacityA: 27, resistance20OhmKm: 7.41 },
   { sectionMm2: 4, ampacityA: 36, resistance20OhmKm: 4.61 },
   { sectionMm2: 6, ampacityA: 46, resistance20OhmKm: 3.08 },
 ]
+const copperThreeLoaded = [
+  { sectionMm2: 1.5, ampacityA: 17.5, resistance20OhmKm: 12.1 },
+  { sectionMm2: 2.5, ampacityA: 24, resistance20OhmKm: 7.41 },
+  { sectionMm2: 4, ampacityA: 32, resistance20OhmKm: 4.61 },
+  { sectionMm2: 6, ampacityA: 41, resistance20OhmKm: 3.08 },
+]
+const aluminiumThreeLoaded = [
+  { sectionMm2: 10, ampacityA: 44, resistance20OhmKm: 3.08 },
+  { sectionMm2: 16, ampacityA: 59, resistance20OhmKm: 1.91 },
+  { sectionMm2: 25, ampacityA: 73, resistance20OhmKm: 1.20 },
+  { sectionMm2: 35, ampacityA: 90, resistance20OhmKm: 0.868 },
+]
+
+function withAmpacity(rows: readonly CatalogueEntry[], values: Readonly<Record<number, number>>) {
+  return rows.map(row => ({ ...row, ampacityA: values[row.sectionMm2] ?? null }))
+}
 
 export const CATALOGUE_CABLES: readonly CatalogueCable[] = [
   {
     ...methodC,
     id: 'kkz-vvg-p-lsltx-ac1',
-    name: 'ККЗ ВВГ-Пнг(А)-LSLTx · 3 жилы · 1 фаза',
+    name: copperTwoLoadedType,
     source: `ККЗ, сортамент от 20.12.2024, разд. 2. ${methodCSources} Токи: В.52.2, графа 6.`,
     url: kkzCopperCatalogue,
     supply: 'ac1', material: 'copper', maxVoltageV: 380, cores: 3,
@@ -74,31 +108,21 @@ export const CATALOGUE_CABLES: readonly CatalogueCable[] = [
   {
     ...methodC,
     id: 'kkz-vvg-lsltx-ac3',
-    name: 'ККЗ ВВГнг(А)-LSLTx · 5 жил · 3 фазы',
+    name: copperThreeLoadedType,
     source: `ККЗ, сортамент от 20.12.2024, разд. 2. ${methodCSources} Токи: В.52.4, графа 6.`,
     url: kkzCopperCatalogue,
     supply: 'ac3', material: 'copper', maxVoltageV: 660, cores: 5,
-    entries: [
-      { sectionMm2: 1.5, ampacityA: 17.5, resistance20OhmKm: 12.1 },
-      { sectionMm2: 2.5, ampacityA: 24, resistance20OhmKm: 7.41 },
-      { sectionMm2: 4, ampacityA: 32, resistance20OhmKm: 4.61 },
-      { sectionMm2: 6, ampacityA: 41, resistance20OhmKm: 3.08 },
-    ],
+    entries: copperThreeLoaded,
   },
   {
     ...methodC,
     id: 'kkz-avvg-ls-ac3',
-    name: 'ККЗ АВВГнг(А)-LS · 4 жилы · 3 фазы',
+    name: aluminiumThreeLoadedType,
     source: `ККЗ, сортамент от 24.06.2024, ТУ 27.32.13-022-22901100-2024. ${methodCSources} Токи: В.52.4, графа 6.`,
-    url: 'https://kcab.ru/wp-content/uploads/2024/06/Прайс-лист-от-24-июня-2024-г.pdf#page=1',
+    url: kkzAluminiumCatalogue,
     supply: 'ac3', material: 'aluminium', maxVoltageV: 660, cores: 4,
-    conditions: methodCConditions + ' Нейтральный проводник рабочего тока не несёт. Только электротехнический алюминий с жилами класса 1/2, без сплавов 8030/8176.',
-    entries: [
-      { sectionMm2: 10, ampacityA: 44, resistance20OhmKm: 3.08 },
-      { sectionMm2: 16, ampacityA: 59, resistance20OhmKm: 1.91 },
-      { sectionMm2: 25, ampacityA: 73, resistance20OhmKm: 1.20 },
-      { sectionMm2: 35, ampacityA: 90, resistance20OhmKm: 0.868 },
-    ],
+    conditions: methodCConditions + aluminiumConditions,
+    entries: aluminiumThreeLoaded,
   },
   {
     id: 'prysmian-tecsun-pv-pair',
@@ -112,6 +136,38 @@ export const CATALOGUE_CABLES: readonly CatalogueCable[] = [
       { sectionMm2: 4, ampacityA: null, resistance20OhmKm: 5.09 },
       { sectionMm2: 6, ampacityA: null, resistance20OhmKm: 3.39 },
     ],
+  },
+  {
+    ...methodB2,
+    id: 'kkz-vvg-p-lsltx-ac1-b2',
+    name: `${copperTwoLoadedType} · B2, труба на стене`,
+    cableType: copperTwoLoadedType,
+    source: `ККЗ, сортамент от 20.12.2024, разд. 2. ${methodB2Sources} Токи: В.52.2, графа 5, печ. стр. 29.`,
+    url: kkzCopperCatalogue,
+    supply: 'ac1', material: 'copper', maxVoltageV: 380, cores: 3,
+    entries: withAmpacity(copperTwoLoaded, { 1.5: 16.5, 2.5: 23, 4: 30, 6: 38 }),
+  },
+  {
+    ...methodB2,
+    id: 'kkz-vvg-lsltx-ac3-b2',
+    name: `${copperThreeLoadedType} · B2, труба на стене`,
+    cableType: copperThreeLoadedType,
+    source: `ККЗ, сортамент от 20.12.2024, разд. 2. ${methodB2Sources} Токи: В.52.4, графа 5, печ. стр. 31.`,
+    url: kkzCopperCatalogue,
+    supply: 'ac3', material: 'copper', maxVoltageV: 660, cores: 5,
+    conditions: methodB2Conditions + ' Нейтральный проводник рабочего тока не несёт.',
+    entries: withAmpacity(copperThreeLoaded, { 1.5: 15, 2.5: 20, 4: 27, 6: 34 }),
+  },
+  {
+    ...methodB2,
+    id: 'kkz-avvg-ls-ac3-b2',
+    name: `${aluminiumThreeLoadedType} · B2, труба на стене`,
+    cableType: aluminiumThreeLoadedType,
+    source: `ККЗ, сортамент от 24.06.2024, ТУ 27.32.13-022-22901100-2024. ${methodB2Sources} Токи: В.52.4, графа 5, печ. стр. 32.`,
+    url: kkzAluminiumCatalogue,
+    supply: 'ac3', material: 'aluminium', maxVoltageV: 660, cores: 4,
+    conditions: methodB2Conditions + aluminiumConditions,
+    entries: withAmpacity(aluminiumThreeLoaded, { 10: 36, 16: 48, 25: 62, 35: 77 }),
   },
 ]
 
@@ -129,7 +185,7 @@ export function applyCatalogueCable(input: CableInput, id: string): CableInput {
     catalogueId: cable.id,
     catalogueConditionsConfirmed: false,
     residentialCircuit: 'general',
-    cableType: cable.name,
+    cableType: cable.cableType ?? cable.name,
     supply,
     voltageV: input.supply === supply && input.voltageV <= cable.maxVoltageV ? input.voltageV : defaultVoltage,
     powerUnit: supply === 'dc' && (input.powerUnit === 'VA' || input.powerUnit === 'kVA') ? 'kW' : input.powerUnit,
@@ -159,11 +215,11 @@ export function resolveCatalogueEntries(input: CableInput): {
     return { entries: null, reason: 'Подтвердите совпадение трассы с условиями паспорта.' }
   }
   if (
-    input.cableType !== cable.name || input.material !== cable.material || input.insulation !== cable.insulation ||
+    input.cableType !== (cable.cableType ?? cable.name) || input.material !== cable.material || input.insulation !== cable.insulation ||
     input.supply !== cable.supply || input.voltageV > cable.maxVoltageV || input.cores !== cable.cores ||
     input.loadedCores !== (cable.supply === 'ac3' ? 3 : 2) ||
     input.maxConductorTempC !== cable.maxConductorTempC || input.installation !== cable.installation ||
-    (input.circuitUse !== cable.circuitUse && !(cable.russianMethodC && input.circuitUse === 'lighting'))
+    (input.circuitUse !== cable.circuitUse && !(cable.usesGostWiringStandard && input.circuitUse === 'lighting'))
   ) {
     return { entries: null, reason: 'Схема, напряжение, исполнение или прокладка вышли за область паспортного профиля.' }
   }
@@ -188,7 +244,7 @@ export function resolveCatalogueEntries(input: CableInput): {
 }
 
 export function catalogueMinimum(cable: CatalogueCable, input: CableInput) {
-  if (!cable.russianMethodC || cable.material !== 'copper') return null
+  if (!cable.usesGostWiringStandard || cable.material !== 'copper') return null
   if (input.residentialCircuit === 'lighting' || input.residentialCircuit === 'socket' ||
       (input.residentialCircuit === 'cooker' && input.supply === 'ac1')) {
     return {
