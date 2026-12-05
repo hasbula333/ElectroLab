@@ -1,3 +1,4 @@
+import LedPlan from './LedPlan'
 import { useEffect, useState } from 'react'
 import { ArrowRight, Cable, Calculator, ChevronLeft, Copy, Cpu, Download, History, Printer, RotateCcw, Search, Share2, ShieldCheck, SlidersHorizontal, Star, Zap } from 'lucide-react'
 import { copyReport, createShareUrl, downloadCsv, downloadPdf, shareReport, type Report } from '../reports'
@@ -178,12 +179,7 @@ function ModulePage({ module, initialInput }: { module: CalculatorModule; initia
     }
   }
 
-  return <section className="module-page">
-    <div className="page-intro"><div>
-      <a className="module-back" href="#/calculators"><ChevronLeft size={16} /> Все калькуляторы</a>
-      <h1>{module.title}</h1><p>{module.description}</p>
-    </div><Favorite id={module.id} title={module.title} favorites={favorites} /></div>
-    <div className="calculator-grid">
+  const originalForm = <div className="calculator-grid">
       <section className="panel parameters module-parameters">
         <div className="panel-heading"><span className="leading-icon"><SlidersHorizontal size={19} /></span><div><h2>Параметры</h2></div>
           <button type="button" className="icon-button" aria-label="Сбросить параметры" onClick={() => {
@@ -232,6 +228,18 @@ function ModulePage({ module, initialInput }: { module: CalculatorModule; initia
         {(feedback || favorites.error) && <p className="module-feedback" role="status">{feedback || favorites.error}</p>}
       </div>
     </div>
+  return <section className="module-page">
+    <div className="page-intro"><div>
+      <a className="module-back" href="#/calculators"><ChevronLeft size={16} /> Все калькуляторы</a>
+      <h1>{module.title}</h1><p>{module.description}</p>
+    </div><Favorite id={module.id} title={module.title} favorites={favorites} /></div>
+    {module.id === 'led-supply' ? <>
+      <LedPlan />
+      <details className="parameter-details" open={initialInput !== undefined}>
+        <summary>Отдельный быстрый расчёт мощности и экспорт</summary>
+        {originalForm}
+      </details>
+    </> : originalForm}
   </section>
 }
 
