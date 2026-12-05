@@ -2,10 +2,14 @@ import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { DEFAULT_CABLE_INPUT } from '../engineering'
 import type { CableInput } from '../engineering'
+import { downloadCsv, downloadPdf } from '../reports'
 import { listHistory, listProjects, removeProject, saveProject } from '../storage/db'
 import type { HistoryEntry } from '../storage/db'
-import { decimal, groupCable, groupLoad, newDevice, newFloor, newGroup, newProject, newRoom, phaseLoads, projectGroups } from './model'
-import type { Group, Phase, Project } from './model'
+import { groupLoad, newDevice, newFloor, newGroup, newProject, newRoom, projectKindLabels } from './model'
+import type { Group, Phase, Project, ProjectKind } from './model'
+import DistributionBoard from './DistributionBoard'
+import { exportProjectReport, projectData, projectReviewNote, type ProjectData } from './report'
+import { createTemplateProject } from './templates'
 import './projects.css'
 
 const number = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 })
@@ -21,7 +25,7 @@ function DecimalField({ label, value, change }: { label: string; value: string; 
 }
 
 function DeleteButton({ label, remove }: { label: string; remove: () => void }) {
-  return <button type="button" className="button project-delete" onClick={() => {
+  return <button type="button" className="button project-delete" aria-label={`Удалить ${label}`} onClick={() => {
     if (window.confirm(`Удалить ${label}?`)) remove()
   }}>Удалить</button>
 }
@@ -50,6 +54,7 @@ function GroupEditor({ group, history, change, remove }: {
       <div className="project-grid">
         <Field label="Фазность и подключение">
           <select value={group.phase} onChange={(event) => change({ ...group, phase: event.target.value as Phase })}>
+            <option value="unassigned">Не указано</option>
             {phases.map((phase) => <option key={phase} value={phase}>{phase}</option>)}
             <option value="three">Три фазы, симметричная нагрузка</option>
           </select>
@@ -101,6 +106,9 @@ function GroupEditor({ group, history, change, remove }: {
           </Field>
           <DecimalField label="Цена кабеля, ₽/м" value={group.cablePrice} change={(cablePrice) => change({ ...group, cablePrice })} />
           <DecimalField label="Цена автомата, ₽/шт." value={group.breakerPrice} change={(breakerPrice) => change({ ...group, breakerPrice })} />
+          <Field label="Аппараты группы на DIN-рейке, мод.">
+            <input inputMode="numeric" value={group.dinModules ?? ''} onChange={(event) => change({ ...group, dinModules: event.currentTarget.value })} />
+          </Field>
         </div>
         {chosenProfile?.input.verifiedProfile && <p className="project-note">
           {chosenProfile.input.verifiedProfile.source} · {chosenProfile.input.verifiedProfile.conditions}
@@ -110,79 +118,72 @@ function GroupEditor({ group, history, change, remove }: {
   )
 }
 
-function ProjectReport({ project }: { project: Project }) {
-  const groups = projectGroups(project)
-  const balance = phaseLoads(groups)
-  const validGroups = groups.filter(({ load }) => load !== null)
-  const demandW = validGroups.reduce((total, { load }) => total + (load?.powerW ?? 0), 0)
-  const items = groups.map(({ path, group, load }) => {
-    const calculation = groupCable(group, project, load)
-    const rawLength = decimal(group.lengthM)
-    const length = rawLength !== null && rawLength > 0 ? rawLength : null
-    const section = calculation?.recommendedSection ?? null
-    const breaker = calculation?.breaker?.nominalA ?? null
-    const cable = group.cableSettings?.input.cableType.trim()
-    const cablePrice = decimal(group.cablePrice)
-    const breakerPrice = decimal(group.breakerPrice)
-    const cableCost = length !== null && cable && section !== null && cablePrice !== null && cablePrice >= 0
-      ? length * cablePrice : null
-    const breakerCost = breaker !== null && breakerPrice !== null && breakerPrice >= 0 ? breakerPrice : null
-    const voltage = decimal(group.phase === 'three' ? project.voltage3V : project.voltage1V)
-    const currentA = load && load.apparentVA !== null && voltage !== null && voltage > 0
-      ? load.apparentVA / voltage / (group.phase === 'three' ? Math.sqrt(3) : 1)
-      : null
-    const diagnostics = calculation?.errors.length ? calculation.errors : calculation?.warnings
-    return { path, id: group.id, length, currentA, section, breaker, cable, cableCost, breakerCost, diagnostics }
-  })
-  const totalCableM = items.reduce((total, item) => total + (item.length ?? 0), 0)
-  const total = items.reduce((sum, item) => sum + (item.cableCost ?? 0) + (item.breakerCost ?? 0), 0)
-  const complete = items.every((item) => item.cableCost !== null && item.breakerCost !== null)
-  const anyPrice = items.some((item) => item.cableCost !== null || item.breakerCost !== null)
-  const cableTotals = new Map<string, number>()
-  for (const { cable, length, section } of items) {
-    if (!cable || length === null || section === null) continue
-    const key = `${cable}, ${number.format(section)} мм²`
-    cableTotals.set(key, (cableTotals.get(key) ?? 0) + length)
+function ProjectReport({ project, data }: { project: Project; data: ProjectData }) {
+  const { rows, balance, demandW, incompleteLoads, cableTotals, breakers, suppliedLengthM, missingLengths, totalCost, unpricedItems } = data
+  const [exportMessage, setExportMessage] = useState('')
+  const [isExporting, setIsExporting] = useState(false)
+
+  async function exportPdf() {
+    setIsExporting(true)
+    setExportMessage('')
+    try {
+      await downloadPdf(exportProjectReport(project, data))
+    } catch {
+      setExportMessage('Не удалось создать PDF. Проверьте доступность ресурсов приложения.')
+    } finally {
+      setIsExporting(false)
+    }
   }
-  const specifiedBreakers = items.filter(({ breaker }) => breaker !== null).length
 
   return (
-    <section className="panel project-panel">
-      <h2>Нагрузки и предварительная спецификация</h2>
-      {groups.length === 0 ? <p>Добавьте хотя бы одну группу, чтобы увидеть расчёт.</p> : <>
-        <p>Расчётная активная мощность заполненных групп — <strong>{number.format(demandW)} Вт</strong>.</p>
-        {validGroups.length < groups.length && <p className="project-note">Групп без полного перечня нагрузки — {groups.length - validGroups.length}.</p>}
+    <section className="panel project-panel" aria-labelledby="project-report-title">
+      <div className="project-row project-row-wrap">
+        <h2 id="project-report-title" tabIndex={-1}>Нагрузки и предварительная спецификация</h2>
+        {rows.length > 0 && <div className="project-export">
+          <button type="button" className="button" onClick={() => downloadCsv(exportProjectReport(project, data))}>Скачать CSV объекта</button>
+          <button type="button" className="button" disabled={isExporting} onClick={() => { void exportPdf() }}>{isExporting ? 'Подготовка PDF…' : 'Скачать PDF объекта'}</button>
+        </div>}
+      </div>
+      {exportMessage && <p role="alert">{exportMessage}</p>}
+      {rows.length === 0 ? <p>Добавьте хотя бы одну группу, чтобы увидеть расчёт.</p> : <>
+        {incompleteLoads < rows.length && <p>Расчётная активная мощность заполненных групп — <strong>{number.format(demandW)} Вт</strong>.</p>}
+        {incompleteLoads > 0 && <p className="project-note">Групп без полного перечня нагрузки — {incompleteLoads}.</p>}
         <div className="project-phases" role="group" aria-label="Сумма полных мощностей групп по фазам">
           {phases.map((phase) => <div key={phase}><span>{phase}</span><strong>{number.format(balance.apparentVA[phase])} ВА</strong></div>)}
         </div>
         <p>Для баланса фазы сравниваются по сумме полных мощностей групп. Симметричная трёхфазная нагрузка делится на три.</p>
-        {balance.incomplete > 0 && <p className="project-note">Частичная сумма. Групп с неизвестной полной мощностью — {balance.incomplete}.</p>}
+        {balance.incomplete > 0 && <p className="project-note">Частичная сумма. Групп без фазы или полной мощности — {balance.incomplete}.</p>}
         {balance.spreadPercent !== null && <p>Разброс полной мощности по фазам — {number.format(balance.spreadPercent)}% от среднего.</p>}
-        <div className="project-table-wrap">
-          <table>
-            <thead><tr><th>Группа</th><th>Ток нагрузки</th><th>Трасса</th><th>Кабель</th><th>Автомат</th><th>Известная стоимость</th></tr></thead>
-            <tbody>{items.map((item) => <tr key={item.id}>
-              <th scope="row">
-                {item.path}
-                {!!item.diagnostics?.length && <details><summary>Примечания</summary><ul>
-                  {item.diagnostics.map((message) => <li key={message}>{message}</li>)}
-                </ul></details>}
-              </th>
-              <td>{item.currentA !== null ? `${number.format(item.currentA)} А` : '—'}</td>
-              <td>{item.length !== null ? `${number.format(item.length)} м` : 'Укажите длину'}</td>
-              <td>{item.section !== null && item.cable ? `${item.cable}, ${number.format(item.section)} мм²` : 'Нужны данные для подбора'}</td>
-              <td>{item.breaker !== null ? `${number.format(item.breaker)} А · 1 шт.` : 'Нужны данные для подбора'}</td>
-              <td>{item.cableCost === null && item.breakerCost === null ? '—' : money.format((item.cableCost ?? 0) + (item.breakerCost ?? 0))}</td>
-            </tr>)}</tbody>
-          </table>
-        </div>
-        <p>Сумма указанных длин трасс — <strong>{number.format(totalCableM)} м</strong>.</p>
-        {cableTotals.size > 0 && <ul>
-          {[...cableTotals].map(([cable, length]) => <li key={cable}>{cable} — {number.format(length)} м</li>)}
-        </ul>}
-        {specifiedBreakers > 0 && <p>Автоматов с предварительно проверенным номиналом — <strong>{specifiedBreakers} шт.</strong></p>}
-        {anyPrice && <p>{complete ? 'Предварительная смета' : 'Частичная смета'} — <strong>{money.format(total)}</strong>.</p>}
-        <p className="project-note">Спецификация и цены предварительные. Для монтажа требуется независимая инженерная проверка, включая защиту от короткого замыкания и автоматическое отключение питания.</p>
+        <ul className="project-report-groups">
+          {rows.map((item) => (
+            <li className="project-report-group" key={item.id}>
+              <h3>{item.path}</h3>
+              <dl className="project-report-stats">
+                <div><dt>Фаза</dt><dd>{item.phaseLabel}</dd></div>
+                <div><dt>Ток нагрузки</dt><dd>{item.currentA !== null ? `${number.format(item.currentA)} А` : '—'}</dd></div>
+                <div><dt>Трасса</dt><dd>{item.lengthM !== null ? `${number.format(item.lengthM)} м` : 'Укажите длину'}</dd></div>
+                <div><dt>Кабель</dt><dd>{item.cable ?? 'Требуются данные'}</dd></div>
+                <div><dt>Автомат</dt><dd>{item.breakerA !== null ? `${number.format(item.breakerA)} А · 1 шт.` : 'Требуются данные'}</dd></div>
+                <div><dt>Известная стоимость</dt><dd>{item.cableCost === null && item.breakerCost === null ? '—' : money.format((item.cableCost ?? 0) + (item.breakerCost ?? 0))}</dd></div>
+              </dl>
+              {item.diagnostics.length > 0 && <details><summary>Примечания к подбору</summary><ul>
+                {item.diagnostics.map((message) => <li key={message}>{message}</li>)}
+              </ul></details>}
+            </li>
+          ))}
+        </ul>
+        {missingLengths < rows.length && <p>Сумма указанных длин трасс — <strong>{number.format(suppliedLengthM)} м</strong>.</p>}
+        {missingLengths > 0 && <p>Групп без длины трассы — {missingLengths}.</p>}
+        {(cableTotals.length > 0 || breakers.length > 0) && <>
+          <h3>Материалы по заполненным группам</h3>
+          <ul className="project-materials">
+            {cableTotals.map(([label, length]) => <li key={label}>{label} — {number.format(length)} м</li>)}
+            {breakers.map(([ratingA, count]) => <li key={ratingA}>Автомат {number.format(ratingA)} А — {count} шт.</li>)}
+          </ul>
+        </>}
+        {totalCost !== null && <p>{unpricedItems === 0 ? 'Предварительная смета' : 'Частичная смета'} — <strong>{money.format(totalCost)}</strong>.</p>}
+        {unpricedItems > 0 && <p>Позиций без подбора или цены — {unpricedItems}.</p>}
+        <p className="project-note">{projectReviewNote}</p>
       </>}
     </section>
   )
@@ -194,8 +195,10 @@ export default function Projects() {
   const [projectId, setProjectId] = useState('')
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
+  const [templateKind, setTemplateKind] = useState<ProjectKind>('apartment')
   const writeNumber = useRef(0)
   const project = projects.find(({ id }) => id === projectId)
+  const data = project ? projectData(project) : null
 
   useEffect(() => {
     let active = true
@@ -236,20 +239,33 @@ export default function Projects() {
     write(() => removeProject(project.id))
   }
 
+  function createProject(created: Project) {
+    update(created)
+    setProjectId(created.id)
+  }
+
   return (
     <div className="project-page">
       <header className="project-header">
         <div><h1>Мой объект</h1><p>Группы потребителей, нагрузки по фазам и предварительная смета.</p></div>
-        <button type="button" className="button primary" disabled={loading} onClick={() => {
-          const created = newProject()
-          update(created)
-          setProjectId(created.id)
-        }}>Создать объект</button>
+        <button type="button" className="button primary" disabled={loading} onClick={() => createProject(newProject())}>Создать объект</button>
       </header>
       {error && <p role="alert" className="project-note">{error}</p>}
       {loading && <p role="status">Загрузка объектов…</p>}
+      {!loading && <details className="panel project-template">
+        <summary>Шаблоны объектов</summary>
+        <p>Шаблон добавляет помещения и группы. Напряжение, фазность, нагрузки и длины трасс заполните по своим данным.</p>
+        <div className="project-row project-row-wrap">
+          <Field label="Шаблон объекта">
+            <select value={templateKind} onChange={(event) => setTemplateKind(event.currentTarget.value as ProjectKind)}>
+              {Object.entries(projectKindLabels).filter(([kind]) => kind !== 'other').map(([kind, label]) => <option value={kind} key={kind}>{label}</option>)}
+            </select>
+          </Field>
+          <button type="button" className="button" onClick={() => createProject(createTemplateProject(templateKind))}>Создать по шаблону</button>
+        </div>
+      </details>}
       {!loading && !project && <p className="panel project-panel">Создайте объект, чтобы добавить этажи, помещения и группы потребителей.</p>}
-      {project && <>
+      {project && data && <>
         <section className="panel project-panel">
           <div className="project-row">
             <Field label="Открытый объект">
@@ -261,8 +277,17 @@ export default function Projects() {
           </div>
           <div className="project-grid">
             <Field label="Название объекта"><input value={project.name} onChange={(event) => update({ ...project, name: event.target.value })} /></Field>
+            <Field label="Тип объекта">
+              <select value={project.kind ?? 'other'} onChange={(event) => update({ ...project, kind: event.currentTarget.value as ProjectKind })}>
+                {Object.entries(projectKindLabels).map(([kind, label]) => <option value={kind} key={kind}>{label}</option>)}
+              </select>
+            </Field>
             <DecimalField label="Фазное напряжение, В" value={project.voltage1V} change={(voltage1V) => update({ ...project, voltage1V })} />
             <DecimalField label="Линейное напряжение, В" value={project.voltage3V} change={(voltage3V) => update({ ...project, voltage3V })} />
+          </div>
+          <div className="project-export">
+            <button type="button" className="button" onClick={() => document.getElementById('project-report-title')?.focus()}>Перейти к нагрузкам и смете</button>
+            <button type="button" className="button" onClick={() => document.getElementById('project-board-title')?.focus()}>Перейти к схеме щита</button>
           </div>
         </section>
         <section className="panel project-panel">
@@ -300,7 +325,8 @@ export default function Projects() {
             </details>
           })}
         </section>
-        <ProjectReport project={project} />
+        <ProjectReport key={project.id} project={project} data={data} />
+        <DistributionBoard project={project} lines={data.rows} update={update} />
       </>}
     </div>
   )

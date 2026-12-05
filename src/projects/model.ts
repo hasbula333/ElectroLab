@@ -1,6 +1,24 @@
 import { calculateCable, type CableInput } from '../engineering'
 
-export type Phase = 'L1' | 'L2' | 'L3' | 'three'
+export type Phase = 'L1' | 'L2' | 'L3' | 'three' | 'unassigned'
+export type ProjectKind = 'apartment' | 'house' | 'garage' | 'workshop' | 'industrial' | 'other'
+
+export const projectKindLabels: Record<ProjectKind, string> = {
+  apartment: 'Квартира',
+  house: 'Частный дом',
+  garage: 'Гараж',
+  workshop: 'Мастерская',
+  industrial: 'Производственное помещение',
+  other: 'Другой объект',
+}
+
+export const phaseLabels: Record<Phase, string> = {
+  L1: 'L1',
+  L2: 'L2',
+  L3: 'L3',
+  three: 'L1–L3',
+  unassigned: 'Фаза не указана',
+}
 
 export interface Device {
   id: string
@@ -20,6 +38,7 @@ export interface Group {
   cableSettings: { id: string; label: string; input: CableInput } | null
   cablePrice: string
   breakerPrice: string
+  dinModules?: string
 }
 
 export interface Room {
@@ -41,13 +60,19 @@ export interface Project {
   voltage1V: string
   voltage3V: string
   floors: Floor[]
+  kind?: ProjectKind
+  board?: {
+    rails: string
+    modulesPerRail: string
+    inletModules: string
+  }
 }
 
 function id(): string {
   return crypto.randomUUID()
 }
 
-export function newProject(): Project {
+export function newProject(kind: ProjectKind = 'other'): Project {
   return {
     id: id(),
     name: 'Новый объект',
@@ -55,6 +80,7 @@ export function newProject(): Project {
     voltage1V: '230',
     voltage3V: '400',
     floors: [],
+    kind,
   }
 }
 
@@ -109,7 +135,7 @@ export function groupCable(group: Group, project: Project, load: ReturnType<type
   const lengthM = decimal(group.lengthM)
   const voltageV = decimal(group.phase === 'three' ? project.voltage3V : project.voltage1V)
   const factor = decimal(group.powerFactor)
-  if (!load || load.apparentVA === null || factor === null || lengthM === null || lengthM <= 0
+  if (group.phase === 'unassigned' || !load || load.apparentVA === null || factor === null || lengthM === null || lengthM <= 0
     || voltageV === null || voltageV <= 0 || !group.cableSettings) return null
 
   return calculateCable({
@@ -138,7 +164,7 @@ export function phaseLoads(groups: ReturnType<typeof projectGroups>) {
   const apparentVA = { L1: 0, L2: 0, L3: 0 }
   let incomplete = 0
   for (const { group, load } of groups) {
-    if (load?.apparentVA === null || !load) {
+    if (group.phase === 'unassigned' || load?.apparentVA === null || !load) {
       incomplete++
       continue
     }
