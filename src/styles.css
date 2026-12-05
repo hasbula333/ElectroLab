@@ -247,3 +247,4 @@ details[open] > summary svg { transform: rotate(180deg); }
 }
 .length-adjust { display: grid; gap: 5px; margin-top: -6px; color: var(--muted); font-size: 11px; }
 .length-adjust input { width: 100%; }
+.guided-hint { display: grid; gap: 5px; background: var(--surface-2); border-radius: 8px; padding: 10px 12px; margin-top: 10px; }

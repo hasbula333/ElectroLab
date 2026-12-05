@@ -185,3 +185,36 @@ test('все маршруты и ресурсы сборки', async ({ page, re
   expect(unavailable.filter(Boolean)).toEqual([])
   expect(pageErrors).toEqual([])
 })
+
+for (const scenario of [
+  { title: 'Освещение', field: 'Суммарная мощность', load: '500', section: '1,5', placement: 'pipe' },
+  { title: 'Розетки', field: 'Расчётный ток линии', load: '16', section: '2,5', placement: 'ground' },
+] as const) {
+  test(`простой сценарий «${scenario.title}» применяет профиль только к подходящей трассе`, async ({ page }) => {
+    await page.goto('./')
+    await page.getByRole('button', { name: scenario.title, exact: true }).click()
+    await expect(page.getByRole('button', { name: 'Простой', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.getByText('Паспортные данные кабеля', { exact: true })).toHaveCount(0)
+    const result = page.getByTestId('recommended-section')
+    await expect(result).toHaveText('—')
+    await page.getByRole('textbox', { name: new RegExp(scenario.field) }).fill(scenario.load)
+    await page.getByRole('textbox', { name: /^Длина трассы/ }).fill('20')
+    await expect(result).toHaveText('—')
+    await page.getByLabel('Эти условия подходят моей линии').check()
+    await expect(result).toHaveText(scenario.section)
+    const panel = page.getByRole('region', { name: 'Результаты расчёта' })
+    await expect(panel).toContainText('Предварительное сечение')
+    await expect(panel).toContainText('СП 256.1325800.2016')
+    await expect(panel).toContainText('cos φ = 1')
+    await expect(panel).toContainText('защита от перегрузки, КЗ и автоматическое отключение')
+    await page.getByRole('combobox', { name: 'Способ прокладки', exact: true }).selectOption(scenario.placement)
+    await expect(result).toHaveText('—')
+    await expect(panel).toContainText('Для этого способа прокладки нет проверенного профиля')
+    await expect(panel).not.toContainText('Оценка параметров для')
+    await expect(panel.locator('.selection-minima')).toHaveCount(0)
+    await page.getByRole('combobox', { name: 'Способ прокладки', exact: true }).selectOption('open')
+    await expect(result).toHaveText('—')
+    await page.getByLabel('Эти условия подходят моей линии').check()
+    await expect(result).toHaveText(scenario.section)
+  })
+}
