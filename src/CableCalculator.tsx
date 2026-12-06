@@ -6,7 +6,7 @@ import { estimateTrialDropPct } from './engineering/cable'
 import { AUTOMATIC_INSTALLATIONS, prepareAutomaticCable } from './engineering/automatic'
 import { copyReport, createShareUrl, downloadCsv, downloadPdf, shareReport, type Report } from './reports'
 import { listHistory, saveHistory } from './storage/db'
-import { Field, format, localGet, localSet, NumberField } from './ui'
+import { Field, format, localGet, localSet, NumberField, numericChoices, QuickChoices } from './ui'
 
 const CableChart = lazy(() => import('./CableChart'))
 
@@ -169,21 +169,24 @@ function readDraft() {
   try { return JSON.parse(localGet('cable-draft') ?? 'null') as unknown } catch { return undefined }
 }
 
-export default function CableCalculator({ initialInput, catalogueId }: { initialInput?: unknown; catalogueId?: string }) {
+export default function CableCalculator({ initialInput, catalogueId, example, title = 'Подбор сечения кабеля' }: {
+  initialInput?: unknown; catalogueId?: string; example?: Partial<CableInput>; title?: string
+}) {
   const [input, setInput] = useState(() => {
-    const restored = initialCable(initialInput ?? readDraft())
+    const restored = initialCable(initialInput ?? (example ? { ...DEFAULT_CABLE_INPUT, ...example } : readDraft()))
     return catalogueId && restored.catalogueId !== catalogueId && initialInput === undefined
       ? applyCatalogueCable(restored, catalogueId) : restored
   })
   const [profiles, setProfiles] = useState<CableInput[]>([])
   useEffect(() => {
+    if (example) return
     localSet('cable-draft', JSON.stringify(input, (_key, value: unknown) =>
       typeof value === 'number' && !Number.isFinite(value) ? { invalidNumber: true } : value))
-  }, [input])
+  }, [input, example])
   const [professional, setProfessional] = useState(() => {
     if (isObject(initialInput) && initialInput.viewMode === 'automatic') return false
     if (isObject(initialInput) && initialInput.viewMode === 'professional') return true
-    return Boolean(catalogueId || input.catalogueId || input.verifiedProfile) || localGet('mode') === 'pro'
+    return Boolean(catalogueId || input.catalogueId || input.verifiedProfile) || (!example && localGet('mode') === 'pro')
   })
   const purpose = input.automaticPurpose ?? 'general'
   const guided = !professional && (purpose === 'lighting' || purpose === 'socket')
@@ -216,7 +219,7 @@ export default function CableCalculator({ initialInput, catalogueId }: { initial
   const toggleProfessional = (next: boolean) => {
     if (next && !professional) set('automaticConditionsConfirmed', false)
     setProfessional(next)
-    localSet('mode', next ? 'pro' : 'simple')
+    if (!example) localSet('mode', next ? 'pro' : 'simple')
   }
   function selectPurpose(next: AutomaticPurpose) {
     const residential = next === 'lighting' || next === 'socket' || next === 'cooker'
@@ -286,20 +289,19 @@ export default function CableCalculator({ initialInput, catalogueId }: { initial
   const valid = result.status !== 'invalid'
   const incompleteChecks = result.checks.filter(check => check.id !== 'short-circuit' && check.status !== 'passed')
 
-  return <>
+  return <div className="calculator-workspace cable-workspace">
     <article className="print-report"><h1>{report.title}</h1>{report.groups.map(group => <section key={group.title}><h2>{group.title}</h2><table className="chart-table"><tbody>{group.rows.map(row => <tr key={row.label}><th scope="row">{row.label}</th><td>{row.value}</td></tr>)}</tbody></table></section>)}{report.notes?.map((note, index) => <p key={index}>{note}</p>)}</article>
     <div className="page-intro">
-      <div><p className="breadcrumb">Инструменты <span>/</span> Электрические кабели</p><h1>Подбор сечения кабеля</h1>
-        <p>Рассчитайте параметры линии и проверьте сечение по условиям прокладки.</p></div>
+      <div><p className="breadcrumb">Инструменты <span>/</span> Электрические кабели</p><h1>{title}</h1></div>
       <Segmented label="Режим калькулятора">
         <button aria-pressed={!professional} onClick={() => toggleProfessional(false)}>Автоматический</button>
         <button aria-pressed={professional} onClick={() => toggleProfessional(true)}><SlidersHorizontal size={15} /> Профессиональный</button>
       </Segmented>
     </div>
     <div className="calculator-grid">
-      <section className="panel parameters cable-section" id="cable-parameters" tabIndex={-1} aria-labelledby="parameters-heading" key={resetCount}>
-        <div className="panel-heading"><span className="leading-icon"><SlidersHorizontal size={18}/></span><div><h2 id="parameters-heading">Параметры линии</h2><p>Введите данные нагрузки и кабеля</p></div>
-          <button className="icon-button" title="Сбросить параметры" aria-label="Сбросить параметры" onClick={() => { setInput({ ...DEFAULT_CABLE_INPUT }); setPreset(''); setResetCount(resetCount + 1); setNotice('Параметры сброшены.') }}><RotateCcw size={17} /></button></div>
+      <section className="panel parameters cable-section module-parameters" id="cable-parameters" tabIndex={-1} aria-labelledby="parameters-heading" key={resetCount}>
+        <div className="panel-heading"><span className="leading-icon"><SlidersHorizontal size={18}/></span><div><h2 id="parameters-heading">Параметры линии</h2></div>
+          <button className="icon-button" title="Сбросить параметры" aria-label="Сбросить параметры" onClick={() => { setInput({ ...DEFAULT_CABLE_INPUT, ...example }); setPreset(''); setResetCount(resetCount + 1); setNotice('Параметры сброшены.') }}><RotateCcw size={17} /></button></div>
         <div className="control-stack">
           {!professional && <Field label="Назначение линии"><select value={purpose} onChange={event => selectPurpose(event.target.value as AutomaticPurpose)}>
             {purposes.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
@@ -310,33 +312,29 @@ export default function CableCalculator({ initialInput, catalogueId }: { initial
               powerUnit: id === 'dc' && (input.powerUnit === 'VA' || input.powerUnit === 'kVA') ? 'kW' : input.powerUnit,
             })}>{label}</button>)}
           </Segmented></div>
-          <div className="two-fields">
-            <NumberField label="Напряжение" value={input.voltageV} onChange={numeric('voltageV')} unit="В" hint={input.supply === 'ac3' ? 'Линейное напряжение' : undefined} />
-            <Field label="Типовое напряжение"><select value={voltages.includes(input.voltageV) ? input.voltageV : ''} onChange={event => { if (event.target.value) set('voltageV', Number(event.target.value)) }}><option value="">Ручной ввод</option>{voltages.map(v => <option key={v} value={v}>{v} В</option>)}</select></Field>
-          </div>
+          <NumberField label="Напряжение" value={input.voltageV} onChange={numeric('voltageV')} unit="В"
+            hint={input.supply === 'ac3' ? 'Линейное напряжение' : undefined}
+            quick={!professional ? input.supply === 'dc' ? [5, 12, 24, 48] : input.supply === 'ac1' ? [220, 230] : [380, 400] : undefined} />
+          {professional && <Field label="Типовое напряжение"><select value={voltages.includes(input.voltageV) ? input.voltageV : ''}
+            onChange={event => { if (event.target.value) set('voltageV', Number(event.target.value)) }}><option value="">Ручной ввод</option>{voltages.map(v => <option key={v} value={v}>{v} В</option>)}</select></Field>}
           <div className="field"><span>Нагрузка</span><Segmented label="Способ ввода нагрузки">
             <button aria-pressed={input.loadMode === 'power'} onClick={() => set('loadMode', 'power')}>По мощности</button>
             <button aria-pressed={input.loadMode === 'current'} onClick={() => set('loadMode', 'current')}>По току</button>
           </Segmented></div>
           {input.loadMode === 'power' ? <div className="two-fields">
-            <NumberField label={guided ? 'Суммарная мощность' : 'Мощность'} value={input.power} onChange={numeric('power')} />
+            <NumberField label={guided ? 'Суммарная мощность' : 'Мощность'} value={input.power} onChange={numeric('power')}
+              range={professional ? undefined : input.powerUnit === 'W' || input.powerUnit === 'VA' ? { min: 10, max: 5000, step: 10 } : { min: 0.1, max: 20, step: 0.1 }} />
             <Field label="Единица мощности"><select value={input.powerUnit} onChange={event => set('powerUnit', event.target.value as CableInput['powerUnit'])}>
               <option value="W">Вт</option><option value="kW">кВт</option>{input.supply !== 'dc' && <><option value="VA">ВА</option><option value="kVA">кВА</option></>}
             </select></Field>
-          </div> : <NumberField label={guided ? 'Расчётный ток линии' : 'Ток нагрузки'} value={input.currentA} onChange={numeric('currentA')} unit="А" />}
-          {input.loadMode === 'power' && <Field label="Пример нагрузки" hint={preset ? 'Примерная потребляемая мощность. Замените паспортным значением.' : undefined}><select value={preset} onChange={event => {
-            const found = presets.find(([name]) => name === event.target.value)
-            setPreset(event.target.value)
-            if (found) setInput({ ...input, power: found[1], powerUnit: 'kW', powerKind: 'input' })
-          }}><option value="">Выбрать оборудование</option>{presets.map(([name]) => <option key={name}>{name}</option>)}</select></Field>}
-          <div className="two-fields">
-            <NumberField label="Длина трассы" value={input.lengthM} onChange={numeric('lengthM')} unit="м" hint="В одном направлении" />
-            <NumberField label="Предел падения" value={input.maxDropPct} onChange={numeric('maxDropPct')} unit="%" hint="Порог оценки для этой линии" />
-          </div>
-          {Number.isFinite(input.lengthM) && input.lengthM >= 1 && input.lengthM <= 100 && <label className="length-adjust">
-            <span>Длина трассы, 1–100 м</span>
-            <input type="range" min="1" max="100" step="1" value={input.lengthM} onChange={event => set('lengthM', event.currentTarget.valueAsNumber)} />
-          </label>}
+          </div> : <NumberField label={guided ? 'Расчётный ток линии' : 'Ток нагрузки'} value={input.currentA} onChange={numeric('currentA')} unit="А"
+            range={professional ? undefined : { min: 1, max: 100, step: 1 }} />}
+          {!professional && input.loadMode === 'power' && <QuickChoices label="Быстрый выбор мощности"
+            value={input.powerKind === 'input' ? input.powerUnit === 'W' ? input.power / 1000 : input.powerUnit === 'kW' ? input.power : null : null}
+            choices={numericChoices(input.supply === 'dc' ? [0.05, 0.1, 0.25, 0.5] : [0.5, 1, 2, 3.5], 'кВт')}
+            onChange={power => setInput(previous => ({ ...previous, power, powerUnit: 'kW', powerKind: 'input' }))} />}
+          <NumberField label="Длина трассы" value={input.lengthM} onChange={numeric('lengthM')} unit="м" hint="В одном направлении"
+            range={professional ? undefined : { min: 1, max: 100, step: 1 }} />
           <div className="field"><span>Материал жилы</span><Segmented label="Материал жилы">
             <button aria-pressed={input.material === 'copper'} onClick={() => setInput({ ...input, automaticConditionsConfirmed: false, material: 'copper', cableType: 'ВВГнг-LS' })}><span className="material-dot copper" /> Медь</button>
             <button aria-pressed={input.material === 'aluminium'} onClick={() => setInput({ ...input, automaticConditionsConfirmed: false, material: 'aluminium', cableType: 'АВВГ' })}><span className="material-dot aluminium" /> Алюминий</button>
@@ -349,6 +347,12 @@ export default function CableCalculator({ initialInput, catalogueId }: { initial
               ? AUTOMATIC_INSTALLATIONS[method.value as keyof typeof AUTOMATIC_INSTALLATIONS] ?? method.label : method.label}</option>)}
           </select></Field>
           {automatic && <>
+            {input.supply !== 'dc' && purpose === 'motor' && <NumberField label="Коэффициент мощности" hint={purpose === 'motor'
+              ? 'Укажите cos φ для рабочего режима. Введите рабочий ток или потребляемую мощность двигателя.' : 'Для активной нагрузки — 1. Для остальных используйте паспортный cos φ.'}
+              value={input.powerFactor} onChange={value => setInput(previous => ({ ...previous, powerFactor: value ?? Number.NaN, automaticConditionsConfirmed: false }))} />}
+            <details className="parameter-details">
+              <summary>Условия и дополнительные параметры</summary>
+              <NumberField label="Предел падения" value={input.maxDropPct} onChange={numeric('maxDropPct')} unit="%" hint="Порог для этой линии" range={{ min: 1, max: 10, step: 0.5 }} />
             <div className="two-fields">
               <Field label="Температура воздуха"><select value={input.ambientTempC} onChange={event => set('ambientTempC', Number(event.target.value))}>
                 {![25, 30, 35, 40, 45, 50].includes(input.ambientTempC) && <option value={input.ambientTempC}>{format(input.ambientTempC, '°C')} · вне таблицы</option>}
@@ -362,10 +366,13 @@ export default function CableCalculator({ initialInput, catalogueId }: { initial
                   <option value={value} key={value}>{value === 1 ? 'Один кабель' : value}</option>)}
               </select></Field>
             </div>
-            {input.supply !== 'dc' && <NumberField label="Коэффициент мощности" hint={purpose === 'motor'
-              ? 'Укажите cos φ для рабочего режима. Введите рабочий ток или потребляемую мощность двигателя.' : 'Для активной нагрузки — 1. Для остальных используйте паспортный cos φ.'}
+            {input.supply !== 'dc' && purpose !== 'motor' && <NumberField label="Коэффициент мощности"
+              hint="Для активной нагрузки — 1. Для остальных используйте паспортный cos φ."
               value={input.powerFactor} onChange={value => setInput(previous => ({ ...previous, powerFactor: value ?? Number.NaN, automaticConditionsConfirmed: false }))} />}
+              <p className="small muted">Ползунки охватывают типовые диапазоны. Любое точное значение можно ввести в поле.</p>
+            </details>
             {automatic.profile && <div className="catalogue-conditions">
+              <p className="small"><strong>{format(input.ambientTempC, '°C')} · кабелей: {input.groupCount}{input.supply !== 'dc' && ` · cos φ ${format(input.powerFactor)}`}</strong></p>
               <p className="small">{input.installation === 'open' ? 'Кабель закреплён на поверхности стены, без трубы и теплоизоляции. Соседние кабели одинаково нагружены и лежат вплотную в один слой.'
                 : input.installation === 'pipe' ? 'В трубе на деревянной или кирпичной стене лежит один кабель. Рядом нет других кабелей и теплоизоляции. Труба без прямого нагрева солнцем и непроветриваемых вертикальных участков.'
                 : 'Один кабель в трубе внутри теплоизолированной стены. Тепло отводится только через внутреннюю обшивку с теплопередачей от 10 Вт/(м²·К).'}
@@ -376,7 +383,15 @@ export default function CableCalculator({ initialInput, catalogueId }: { initial
                 onChange={event => set('automaticConditionsConfirmed', event.target.checked)} /> Эти условия подходят моей линии</label>
             </div>}
           </>}
+          {input.loadMode === 'power' && <details className="parameter-details"><summary>Примеры нагрузки</summary>
+            <Field label="Пример нагрузки" hint="Примерная потребляемая мощность. Сверьте с паспортом."><select value={preset} onChange={event => {
+              const found = presets.find(([name]) => name === event.target.value)
+              setPreset(event.target.value)
+              if (found) setInput({ ...input, power: found[1], powerUnit: 'kW', powerKind: 'input' })
+            }}><option value="">Выбрать оборудование</option>{presets.map(([name]) => <option key={name}>{name}</option>)}</select></Field>
+          </details>}
           {professional && <>
+          <NumberField label="Предел падения" value={input.maxDropPct} onChange={numeric('maxDropPct')} unit="%" />
           <Field label="Исполнение из справочника">
             <select value={catalogue?.id ?? ''} onChange={event => {
               const id = event.target.value
@@ -421,7 +436,7 @@ export default function CableCalculator({ initialInput, catalogueId }: { initial
             </details>
           <ProfileEditor input={input} onApply={value => set('verifiedProfile', value)} onClear={() => set('verifiedProfile', null)} />
           </>}
-          {(professional || autoSection === null) && <Field label="Пробное сечение" hint="Только для оценки падения напряжения при отсутствии подбора.">
+          {professional && <Field label="Пробное сечение" hint="Только для оценки падения напряжения при отсутствии подбора.">
             <select value={input.trialSectionMm2} onChange={event => set('trialSectionMm2', Number(event.target.value))}>
               {STANDARD_SECTIONS.map(section => <option key={section} value={section}>{format(section, 'мм²')}</option>)}
             </select>
@@ -431,7 +446,7 @@ export default function CableCalculator({ initialInput, catalogueId }: { initial
 
       <div className="results-stack">
         <section className="panel result-panel cable-section" id="cable-result" tabIndex={-1} aria-labelledby="cable-result-title" aria-live="polite">
-          <div className="panel-heading"><span className="leading-icon"><Activity size={18}/></span><div><h2 id="cable-result-title">Результаты расчёта</h2><p>Обновляются при изменении параметров</p></div></div>
+          <div className="panel-heading"><span className="leading-icon"><Activity size={18}/></span><div><h2 id="cable-result-title">Результаты расчёта</h2></div></div>
           <div className="hero-result">
             <div><div className="hero-label">Предварительное сечение</div><strong data-testid="recommended-section">{format(preliminarySection)}</strong> <span className="hero-unit">мм²</span></div>
             <div className="hero-side"><span className="status-pill"><CircleAlert size={14} />{preliminarySection !== null ? 'Предварительный расчёт' : result.status === 'invalid' ? 'Проверьте ввод' : result.status === 'no-fit' ? 'Сечение не найдено' : 'Частичный расчёт'}</span>
@@ -443,6 +458,9 @@ export default function CableCalculator({ initialInput, catalogueId }: { initial
           {automatic && autoSection === null && <div className="guided-hint small">
             <p>{automaticHint}</p>
             {valid && trialDrop != null && <p><strong>Оценка падения напряжения:</strong> {format(trialDrop, '%')} при пробном сечении {format(input.trialSectionMm2, 'мм²')}. {input.supply === 'dc' ? 'Использовано расчётное сопротивление материала.' : 'Использованы справочные параметры приложения G.'} Допустимость этого сечения не подтверждена.</p>}
+            {valid && <Field label="Пробное сечение"><select value={input.trialSectionMm2} onChange={event => set('trialSectionMm2', Number(event.target.value))}>
+              {STANDARD_SECTIONS.map(section => <option key={section} value={section}>{format(section, 'мм²')}</option>)}
+            </select></Field>}
             {valid && trialDrop == null && <p>Для оценки падения напряжения с таким коэффициентом мощности нужны параметры линии. Уточните их в профессиональном режиме.</p>}
           </div>}
           {result.profileSource && <dl className="result-list selection-minima">
@@ -453,9 +471,11 @@ export default function CableCalculator({ initialInput, catalogueId }: { initial
           <div className="metric-grid">
             {[
               ['Расчётный ток', format(result.designCurrentA, 'А'), Zap],
-              ['Падение напряжения', format(metrics?.voltageDropPct, '%'), Activity],
-              ['Ток кабеля Iz', format(metrics?.ampacityA, 'А'), Gauge],
-              ['Потери мощности', format(metrics?.powerLossW, 'Вт'), PlugZap],
+              ...(metrics ? [
+                ['Падение напряжения', format(metrics.voltageDropPct, '%'), Activity],
+                ['Ток кабеля Iz', format(metrics.ampacityA, 'А'), Gauge],
+                ['Потери мощности', format(metrics.powerLossW, 'Вт'), PlugZap],
+              ] as const : []),
             ].map(([label, value, Icon]) => {
               const ItemIcon = Icon as typeof Zap
               return <div className="metric" key={String(label)}><span><ItemIcon size={15}/>{String(label)}</span><strong>{String(value)}</strong></div>
@@ -481,6 +501,7 @@ export default function CableCalculator({ initialInput, catalogueId }: { initial
           <details className="result-details" open={professional}><summary><span>Подробнее о расчёте</span><ChevronDown size={16}/></summary>
             {automatic && activeCatalogue && <>
               <p className="small"><strong>Профиль:</strong> {activeCatalogue.name}. Напряжение {format(input.voltageV, 'В')}, жил всего: {activeCatalogue.cores}, длина в одну сторону. {input.supply !== 'dc' && `50 Гц, cos φ = ${format(input.powerFactor)}. Падение напряжения оценено по приложению G.`}</p>
+              <p className="small">Падение DC рассчитывается как 2 × I × R × L. Для однофазной AC применяется 2 × I × L × (R cos φ + X sin φ), для симметричной трёхфазной — √3 вместо 2. Здесь R и X приведены к единице длины.</p>
               <p className="small">Температура жилы 70 °C принята для оценки сопротивления. Предел падения относится к этой линии, допустимое отклонение от ввода до нагрузки проверяется отдельно.</p>
               <p className="small"><a href={activeCatalogue.url} target="_blank" rel="noreferrer">Карточка Росстандарта</a> · <a href="https://files.stroyinf.ru/Data/524/52467.pdf#page=5" target="_blank" rel="noreferrer">Текст ГОСТ</a></p>
               <p className="small">Ещё нужны проверки: пригодность конкретного кабеля и оконцевателей, защита от перегрузки, КЗ и автоматическое отключение.{purpose === 'motor' && ' Проверьте пусковой режим двигателя.'}</p>
@@ -557,7 +578,7 @@ export default function CableCalculator({ initialInput, catalogueId }: { initial
       <button className="button" onClick={() => goToSection('cable-parameters')}><ChevronUp size={16}/> Параметры</button>
       <button className="button primary" onClick={() => goToSection('cable-result')}><ChevronDown size={16}/> Результаты</button>
     </nav>
-  </>
+  </div>
 }
 
 declare const __APP_VERSION__: string

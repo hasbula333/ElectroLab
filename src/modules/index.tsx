@@ -1,11 +1,15 @@
 import AppliancePlan from './AppliancePlan'
 import { householdAppliances } from './appliance-plan'
 import LedPlan from './LedPlan'
+import CableCalculator from '../CableCalculator'
+import VoltageDropEstimate from './VoltageDropEstimate'
+import { STANDARD_SECTIONS, type CableInput } from '../engineering'
+import { sliderRange } from './controls'
 import { useEffect, useState } from 'react'
 import { ArrowRight, Cable, Calculator, ChevronLeft, Copy, Cpu, Download, History, Printer, RotateCcw, Search, Share2, ShieldCheck, SlidersHorizontal, Star, Zap } from 'lucide-react'
 import { copyReport, createShareUrl, downloadCsv, downloadPdf, shareReport, type Report } from '../reports'
 import { listFavorites, saveHistory, setFavorite } from '../storage/db'
-import { Field } from '../ui'
+import { Field, NumericSlider, numericChoices, QuickChoices } from '../ui'
 import { equipmentPresets } from './general'
 import { format, initialForm, type Calculator as CalculatorModule, type Calculation, type Field as FieldDefinition, type FormValues } from './model'
 import { modules } from './registry'
@@ -67,6 +71,7 @@ const searchAliases: Partial<Record<string, string>> = {
   'motor-current': 'компрессор ЧПУ сварка сварочный инвертор шпиндель ПЧ VFD насосная станция',
   'low-voltage-wire': 'постоянный ток 12 24 48',
   'fault-loop': 'петля фаза ноль',
+  'ohm-law': 'сила тока расчёт тока напряжения сопротивления',
   'rcbo': 'АВДТ дифавтомат',
   'rcd-rating': 'УЗО ВДТ',
 }
@@ -116,20 +121,47 @@ function Catalog() {
   </section>
 }
 
-function InputField({ definition, value, onChange }: { definition: FieldDefinition; value: string; onChange: (value: string) => void }) {
+const automaticCableExamples: Partial<Record<string, Partial<CableInput>>> = {
+  'section-by-power': { loadMode: 'power' },
+  'section-by-current': { loadMode: 'current' },
+  'section-by-length': { loadMode: 'current' },
+  'low-voltage-wire': { supply: 'dc', voltageV: 24, loadMode: 'current' },
+}
+
+function InputField({ definition, value, onChange, engineering }: {
+  definition: FieldDefinition; value: string; onChange: (value: string) => void; engineering: boolean
+}) {
+  const essential = /коэффициент мощности|кпд|пуск|паспорт|цепи кз|отключ|срабатыван|допустим/i.test(definition.label)
+  const help = definition.kind !== 'number' || engineering || essential ? definition.help : undefined
   if (definition.kind === 'select') {
-    return <Field label={definition.label} hint={definition.help}>
+    return <Field label={definition.label} hint={help}>
       <select value={value} onChange={(event) => onChange(event.currentTarget.value)}>
         {definition.options.map((choice) => <option key={choice.value} value={choice.value}>{choice.label}</option>)}
       </select>
     </Field>
   }
-  return <Field label={definition.label} hint={definition.help}>
+  const exact = <Field label={definition.label} hint={help}>
     {definition.kind === 'table'
       ? <textarea rows={4} maxLength={20_000} value={value} onChange={(event) => onChange(event.currentTarget.value)} />
       : <input type="text" inputMode={definition.kind === 'number' ? 'decimal' : 'text'} maxLength={definition.kind === 'number' ? 45 : 2000}
           value={value} onChange={(event) => onChange(event.currentTarget.value)} />}
   </Field>
+  if (definition.kind !== 'number') return exact
+  const numeric = value.trim() === '' ? null : Number(value.replace(',', '.'))
+  const range = sliderRange(definition)
+  const choices = definition.name === 'voltage' ? numericChoices([12, 24, 230, 400], 'В')
+    : definition.name === 'power' && definition.label.endsWith(', Вт') ? numericChoices([100, 500, 1000, 2000], 'Вт') : undefined
+  const standard = definition.name === 'section' && definition.label.includes('мм²')
+  if (!range && !choices && !standard) return exact
+  return <div className="numeric-control">{exact}
+    {range && <NumericSlider label={definition.label} value={numeric} range={range} onChange={number => onChange(String(number).replace('.', ','))}/>}
+    {choices && <QuickChoices label={`Быстрый выбор · ${definition.label}`} value={numeric} choices={choices} onChange={number => onChange(String(number))}/>}
+    {standard && <Field label="Стандартное сечение"><select value={STANDARD_SECTIONS.find(section => section === numeric) ?? ''}
+      onChange={event => { if (event.target.value) onChange(event.target.value.replace('.', ',')) }}>
+      <option value="">Ручной ввод</option>
+      {STANDARD_SECTIONS.map(section => <option value={section} key={section}>{format(section)} мм²</option>)}
+    </select></Field>}
+  </div>
 }
 
 function evaluate(module: CalculatorModule, values: FormValues) {
@@ -196,10 +228,18 @@ function ModulePage({ module, initialInput }: { module: CalculatorModule; initia
   const optionalFields = visibleFields.filter(item => 'optional' in item && item.optional)
   const requiredFields = visibleFields.filter(item => !optionalFields.includes(item))
   const renderField = (item: FieldDefinition) => <InputField key={item.name} definition={item}
+    engineering={module.group === 'Электрическая защита'}
     value={values[item.name] ?? ''} onChange={(value) => {
       setValues((current) => ({ ...current, [item.name]: value }))
       setFeedback('')
     }} />
+  const methods = calculated?.notes.filter(note =>
+    /^(?:Документ:|Условия:)/.test(note) || (/^[\dA-Za-zΣ√Δ /]+ = /.test(note) && !note.includes('. '))) ?? []
+  const warnings = calculated?.notes.filter(note => !methods.includes(note)) ?? []
+  const mainReading = calculated?.values[0]
+  const example = automaticCableExamples[module.id]
+  const dropEstimate = module.id === 'voltage-drop'
+  const manualTitle = example ? 'Профессиональный расчёт по сортаменту' : 'Профессиональный расчёт по R и X'
   const originalForm = <div className="calculator-grid">
       <section className="panel parameters module-parameters">
         <div className="panel-heading"><span className="leading-icon"><SlidersHorizontal size={19} /></span><div><h2>Параметры</h2></div>
@@ -220,6 +260,11 @@ function ModulePage({ module, initialInput }: { module: CalculatorModule; initia
             </select>
           </Field>}
           {requiredFields.map(renderField)}
+          {(visibleFields.some(item => item.kind === 'number' && item.help) || methods.length > 0) &&
+            <details className="parameter-details"><summary>Справка по параметрам</summary>
+              <dl className="result-list">{visibleFields.filter(item => item.kind === 'number' && item.help).map(item =>
+                <div key={item.name}><dt>{item.label}</dt><dd>{item.help}</dd></div>)}</dl>
+            </details>}
           {optionalFields.length > 0 && <details className="parameter-details"><summary>Дополнительные данные</summary>
             {optionalFields.map(renderField)}
           </details>}
@@ -229,9 +274,14 @@ function ModulePage({ module, initialInput }: { module: CalculatorModule; initia
         <section className="panel result-panel module-result" aria-live="polite">
           <div className="panel-heading"><span className="leading-icon"><Calculator size={19} /></span><div><h2>Результат</h2></div></div>
           {calculated ? <>
-            <p className="module-status" data-status={calculated.status}>{statuses[calculated.status]}</p>
-            <dl>{calculated.values.map((reading, index) => <div key={index}><dt>{reading.label}</dt><dd>{readingText(reading)}</dd></div>)}</dl>
-            {calculated.notes.length > 0 && <ul className="module-notes">{calculated.notes.map((note) => <li key={note}>{note}</li>)}</ul>}
+            {mainReading && <div className="hero-result compact-result"><h3>{mainReading.label}</h3><strong>{readingText(mainReading)}</strong></div>}
+            {calculated.status !== 'calculated' && <p className="module-status" data-status={calculated.status}>{statuses[calculated.status]}</p>}
+            {calculated.values.length > 1 && <dl className="module-readings">{calculated.values.slice(1).map((reading, index) =>
+              <div key={index}><dt>{reading.label}</dt><dd>{readingText(reading)}</dd></div>)}</dl>}
+            {warnings.length > 0 && <ul className="module-notes">{warnings.map((note) => <li key={note}>{note}</li>)}</ul>}
+            {methods.length > 0 && <details className="result-details"><summary>Формулы и источники</summary>
+              <ul className="module-notes">{methods.map(note => <li key={note}>{note}</li>)}</ul>
+            </details>}
           </> : <p className="inline-hint">{problem}</p>}
         </section>
         {report && <section className="panel actions-panel module-actions">
@@ -248,12 +298,20 @@ function ModulePage({ module, initialInput }: { module: CalculatorModule; initia
         {(feedback || favorites.error) && <p className="module-feedback" role="status">{feedback || favorites.error}</p>}
       </div>
     </div>
-  return <section className="module-page">
+  return <section className="module-page calculator-workspace">
     <div className="page-intro"><div>
       <a className="module-back" href="#/calculators"><ChevronLeft size={16} /> Все калькуляторы</a>
-      <h1>{module.title}</h1><p>{module.description}</p>
+      {(!example || initialInput !== undefined) && <h1>{module.title}</h1>}
     </div><Favorite id={module.id} title={module.title} favorites={favorites} /></div>
-    {module.id === 'led-supply' || module.id === 'appliance-total' ? <>
+    {example || dropEstimate ? <>
+      {initialInput === undefined
+        ? example ? <CableCalculator example={example} title={module.title}/> : <VoltageDropEstimate/>
+        : <a className="button" href={`#/calculator/${module.id}`}>Новый простой расчёт</a>}
+      <details className="parameter-details calculator-manual" open={initialInput !== undefined || undefined}>
+        <summary>{manualTitle}</summary>
+        {originalForm}
+      </details>
+    </> : module.id === 'led-supply' || module.id === 'appliance-total' ? <>
       {module.id === 'led-supply' ? <LedPlan /> : <AppliancePlan />}
       <details className="parameter-details" open={initialInput !== undefined}>
         <summary>{module.id === 'led-supply' ? 'Отдельный быстрый расчёт мощности и экспорт' : 'Список нагрузок и экспорт'}</summary>
