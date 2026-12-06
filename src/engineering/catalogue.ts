@@ -23,10 +23,11 @@ interface CatalogueCable {
   circuitUse: CableInput['circuitUse']
   ambientFactors?: Readonly<Record<number, number>>
   usesGostWiringStandard?: true
+  normative?: true
   entries: readonly CatalogueEntry[]
 }
 
-export const CATALOGUE_DATA_VERSION = 'catalogue-2026-12-05.1'
+export const CATALOGUE_DATA_VERSION = 'catalogue-2026-12-06.1'
 
 const methodCConditions = 'РФ, 50 Гц, стационарная цепь. Кабель закреплён на поверхности стены или ближе 0,3 его диаметра. Однотипные, одинаково нагруженные кабели уложены вплотную в один слой. Без потолочной прокладки, трубы, теплоизоляции и брони. Пожарная пригодность, защита и условия оконцевания проверяются отдельно.'
 const wiringStandard = 'ГОСТ Р 50571.5.52-2011 (ИУС 8-2018 и 8-2025)'
@@ -171,8 +172,56 @@ export const CATALOGUE_CABLES: readonly CatalogueCable[] = [
   },
 ]
 
+const methodA2 = {
+  ...pvcInstallation,
+  installation: 'insulation',
+  conditions: 'Способ A2. Один многожильный кабель в металлической или пластмассовой трубе внутри теплоизолированной стены. Тепло отводится только через внутреннюю обшивку с теплопередачей не менее 10 Вт/(м²·К).',
+} as const
+
+const normativeMethods = [
+  { ...methodC, code: 'C', column: 6, position: 20,
+    two: { 10: 63, 16: 85 }, three: { 10: 57, 16: 76 }, aluminium: { 10: 44, 16: 59, 25: 73, 35: 90 } },
+  { ...methodB2, code: 'B2', column: 5, position: 5,
+    two: { 1.5: 16.5, 2.5: 23, 4: 30, 6: 38, 10: 52, 16: 69 },
+    three: { 1.5: 15, 2.5: 20, 4: 27, 6: 34, 10: 46, 16: 62 }, aluminium: { 10: 36, 16: 48, 25: 62, 35: 77 } },
+  { ...methodA2, code: 'A2', column: 3, position: 2,
+    two: { 1.5: 14, 2.5: 18.5, 4: 25, 6: 32, 10: 43, 16: 57 },
+    three: { 1.5: 13, 2.5: 17.5, 4: 23, 6: 29, 10: 39, 16: 52 }, aluminium: { 10: 31, 16: 41, 25: 53, 35: 65 } },
+] as const
+
+const largerCopperRows: CatalogueEntry[] = [
+  { sectionMm2: 10, ampacityA: null, resistance20OhmKm: 1.83 },
+  { sectionMm2: 16, ampacityA: null, resistance20OhmKm: 1.15 },
+]
+
+export const NORMATIVE_CABLES: readonly CatalogueCable[] = normativeMethods.flatMap(method =>
+  (['dc', 'ac1', 'ac3'] as const).flatMap(supply =>
+    (supply === 'ac3' ? ['copper', 'aluminium'] as const : ['copper'] as const).map(material => {
+      const three = supply === 'ac3'
+      const aluminium = material === 'aluminium'
+      const copper = three ? copperThreeLoaded : copperTwoLoaded
+      const currents: Readonly<Record<number, number>> = three ? method.three : method.two
+      const entries = aluminium ? withAmpacity(aluminiumThreeLoaded, method.aluminium)
+        : [...copper, ...largerCopperRows].map(row => ({ ...row, ampacityA: currents[row.sectionMm2] ?? row.ampacityA }))
+      return {
+        ...method, normative: true, material, supply, entries,
+        id: `norm-${method.code}-${supply}-${material}`,
+        name: `${aluminium ? 'Алюминий' : 'Медь'} · ПВХ 70 °C · ${method.code} · ${three ? 3 : 2} нагруженные жилы`,
+        source: `${wiringStandard}, А.52.3 поз. ${method.position}, В.52.6.1, В.52.${three ? 4 : 2} графа ${method.column}, В.52.14${method.code === 'C' ? ', В.52.17 строка 2' : ''}. ${resistanceSource}`,
+        url: 'https://protect.gost.ru/gost/details/9ad936e3-1370-4745-a211-ad1c7737bb68',
+        conditions: (supply === 'dc' ? method.conditions.replace('50 Гц, ', '') : method.conditions) +
+          ' Стационарный небронированный многожильный кабель с ПВХ-изоляцией на 70 °C и жилами класса 1 или 2.' +
+          (three ? ' Симметричная нагрузка, без рабочего тока в нейтрали.' : '') +
+          (aluminium ? aluminiumConditions + ' Только вне жилых зданий. Оконцеватели должны быть испытаны для алюминиевых жил.' : ''),
+        maxVoltageV: supply === 'dc' ? 48 : three ? 400 : 230,
+        cores: three ? aluminium ? 4 : 5 : 3,
+      } satisfies CatalogueCable
+    }),
+  ),
+)
+
 export function findCatalogueCable(id: string | undefined) {
-  return CATALOGUE_CABLES.find(cable => cable.id === id)
+  return CATALOGUE_CABLES.find(cable => cable.id === id) ?? NORMATIVE_CABLES.find(cable => cable.id === id)
 }
 
 export function applyCatalogueCable(input: CableInput, id: string): CableInput {
@@ -244,7 +293,12 @@ export function resolveCatalogueEntries(input: CableInput): {
 }
 
 export function catalogueMinimum(cable: CatalogueCable, input: CableInput) {
-  if (!cable.usesGostWiringStandard || cable.material !== 'copper') return null
+  if (!cable.usesGostWiringStandard) return null
+  if (cable.material === 'aluminium') {
+    return cable.normative ? {
+      sectionMm2: 10, source: 'ГОСТ Р 50571.5.52-2011, п. 524.1, табл. 52.2, прим. 1 (базовый минимум для стационарной силовой цепи вне жилого здания)',
+    } : null
+  }
   if (input.residentialCircuit === 'lighting' || input.residentialCircuit === 'socket' ||
       (input.residentialCircuit === 'cooker' && input.supply === 'ac1')) {
     return {

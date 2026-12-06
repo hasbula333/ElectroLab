@@ -202,6 +202,27 @@ function phasorVoltage(
   return { voltageDropV: Number.isFinite(voltageDropV) ? voltageDropV : null, maxLengthM }
 }
 
+function annexGLine(input: CableInput, currentA: number, sectionMm2: number) {
+  // ГОСТ Р 50571.5.52-2011, приложение G: справочные ρ и λ для оценки ΔU.
+  return lineMetrics({
+    supply: input.supply,
+    currentA,
+    resistanceOhm: (input.material === 'copper' ? 0.0225 : 0.036) * input.lengthM / sectionMm2,
+    reactanceOhm: (input.reactanceOhmKm ?? 0.08) * (input.lengthM / 1000),
+    powerFactor: input.powerFactor,
+    powerFactorKind: input.powerFactorKind,
+  })
+}
+
+export function estimateTrialDropPct(input: CableInput): number | null {
+  if (input.supply === 'dc') return evaluateSection({ ...input, catalogueId: '', verifiedProfile: null }, input.trialSectionMm2)?.voltageDropPct ?? null
+  const currents = validate(input).length ? null : currentFor(input)
+  if (!currents || !isPositive(input.trialSectionMm2)) return null
+  const volts = annexGLine(input, currents.designCurrentA, input.trialSectionMm2)?.voltageDropV
+  const percent = volts == null ? Number.NaN : volts / input.voltageV * 100
+  return Number.isFinite(percent) ? percent : null
+}
+
 function evaluate(
   input: CableInput,
   currentA: number,
@@ -233,15 +254,7 @@ function evaluate(
   if (!result) return null
 
   const useAnnexG = annexG && profileEntry && (input.powerFactorKind === 'lagging' || input.powerFactor === 1)
-  // ГОСТ Р 50571.5.52-2011, приложение G: справочные ρ и λ для оценки ΔU.
-  const referenceDrop = useAnnexG ? lineMetrics({
-    supply: input.supply,
-    currentA,
-    resistanceOhm: (input.material === 'copper' ? 0.0225 : 0.036) * input.lengthM / sectionMm2,
-    reactanceOhm: (input.reactanceOhmKm ?? 0.08) * lengthKm,
-    powerFactor: input.powerFactor,
-    powerFactorKind: input.powerFactorKind,
-  }) : null
+  const referenceDrop = useAnnexG ? annexGLine(input, currentA, sectionMm2) : null
   const phasor = !referenceDrop && input.supply !== 'dc' && reactanceOhm !== null
     ? phasorVoltage(input, currentA, conductorResistanceOhm, reactanceOhm) : null
   const voltageDropV = referenceDrop ? referenceDrop.voltageDropV : phasor ? phasor.voltageDropV : result.voltageDropV
