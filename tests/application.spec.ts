@@ -7,6 +7,7 @@ test('основная форма пересчитывается и требуе
   await expect(page.locator('.metric-grid').getByText('15,22 А', { exact: true })).toBeVisible()
   await page.getByLabel('Мощность', { exact: true }).fill('2,3')
   await expect(page.locator('.metric-grid').getByText('10 А', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Профессиональный', exact: true }).click()
   await page.getByText('Паспортные данные кабеля', { exact: true }).click()
   await page.getByLabel('Документ, редакция, таблица или паспорт').fill('Синтетический контрольный пример')
   await page.getByLabel('Условия применимости', { exact: true }).fill('Условная испытательная трасса')
@@ -72,6 +73,7 @@ test('справочник и редактор объектов доступны
 
 test('коэффициенты профиля C и предварительный кандидат в AC', async ({ page }) => {
   await page.goto('./')
+  await page.getByRole('button', { name: 'Профессиональный', exact: true }).click()
   await page.getByLabel('Исполнение из справочника').selectOption('kkz-vvg-p-lsltx-ac1')
   await page.getByRole('button', { name: 'По току', exact: true }).click()
   await page.getByRole('textbox', { name: 'Ток нагрузки', exact: true }).fill('20')
@@ -150,7 +152,7 @@ test('темы и CSV сохраняют данные расчёта', async ({ 
   const download = page.waitForEvent('download', { timeout: 8000 })
   await page.getByRole('button', { name: 'CSV', exact: true }).click()
   expect((await download).suggestedFilename()).toMatch(/\.csv$/)
-  await page.getByRole('button', { name: /Автомат/ }).click()
+  await page.getByRole('button', { name: /^Автомат\s/ }).click()
   await expect(page.getByText('Паспорт автомата', { exact: true })).toBeVisible()
   await expect(page.getByLabel('Номинал In')).toBeVisible()
 })
@@ -187,13 +189,13 @@ test('все маршруты и ресурсы сборки', async ({ page, re
 })
 
 for (const scenario of [
-  { title: 'Освещение', field: 'Суммарная мощность', load: '500', section: '1,5', placement: 'pipe' },
+  { title: 'Освещение', field: 'Суммарная мощность', load: '500', section: '1,5', placement: 'conduit' },
   { title: 'Розетки', field: 'Расчётный ток линии', load: '16', section: '2,5', placement: 'ground' },
 ] as const) {
   test(`простой сценарий «${scenario.title}» применяет профиль только к подходящей трассе`, async ({ page }) => {
     await page.goto('./')
-    await page.getByRole('button', { name: scenario.title, exact: true }).click()
-    await expect(page.getByRole('button', { name: 'Простой', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await page.getByLabel('Назначение линии').selectOption(scenario.title === 'Освещение' ? 'lighting' : 'socket')
+    await expect(page.getByRole('button', { name: 'Автоматический', exact: true })).toHaveAttribute('aria-pressed', 'true')
     await expect(page.getByText('Паспортные данные кабеля', { exact: true })).toHaveCount(0)
     const result = page.getByTestId('recommended-section')
     await expect(result).toHaveText('—')
@@ -204,13 +206,14 @@ for (const scenario of [
     await expect(result).toHaveText(scenario.section)
     const panel = page.getByRole('region', { name: 'Результаты расчёта' })
     await expect(panel).toContainText('Предварительное сечение')
+    await panel.getByText('Подробнее о расчёте', { exact: true }).click()
     await expect(panel).toContainText('СП 256.1325800.2016')
     await expect(panel).toContainText('cos φ = 1')
     await expect(panel).toContainText('защита от перегрузки, КЗ и автоматическое отключение')
     await page.getByRole('combobox', { name: 'Способ прокладки', exact: true }).selectOption(scenario.placement)
     await expect(result).toHaveText('—')
-    await expect(panel).toContainText('Для этого способа прокладки нет проверенного профиля')
-    await expect(panel).not.toContainText('Оценка параметров для')
+    await expect(panel).toContainText('Для этого напряжения, материала или способа прокладки нет проверенного профиля')
+    await expect(panel).toContainText('Оценка падения напряжения:')
     await expect(panel.locator('.selection-minima')).toHaveCount(0)
     await page.getByRole('combobox', { name: 'Способ прокладки', exact: true }).selectOption('open')
     await expect(result).toHaveText('—')
@@ -278,6 +281,7 @@ test('бытовая линия суммирует приборы и скрыв�
 
 test('профиль B2 применим к трубе на стене и сбрасывается при выборе гофры', async ({ page }) => {
   await page.goto('./')
+  await page.getByRole('button', { name: 'Профессиональный', exact: true }).click()
   await page.getByLabel('Исполнение из справочника').selectOption('kkz-vvg-p-lsltx-ac1-b2')
   await expect(page.getByRole('combobox', { name: /^Способ прокладки/ })).toHaveValue('pipe')
   await page.getByRole('button', { name: 'По току', exact: true }).click()
@@ -304,4 +308,55 @@ test('проект из шаблона сохраняется и экспорт�
     await page.getByRole('button', { name: label }).click()
     expect((await download).suggestedFilename().endsWith(extension!)).toBe(true)
   }
+})
+
+test('автоматический DC для 12, 24 и 48 В без паспорта', async ({ page }) => {
+  await page.goto('./')
+  await page.getByRole('button', { name: 'Постоянный ток', exact: true }).click()
+  await page.getByRole('button', { name: 'По току', exact: true }).click()
+  await page.getByRole('textbox', { name: 'Ток нагрузки', exact: true }).fill('5')
+  await page.getByRole('textbox', { name: /^Длина трассы/ }).fill('10')
+  await page.getByLabel('Эти условия подходят моей линии').check()
+  for (const [voltage, section] of ([['12', '10'], ['24', '4'], ['48', '2,5']] as const)) {
+    await page.getByLabel('Типовое напряжение').selectOption(voltage)
+    await expect(page.getByTestId('recommended-section')).toHaveText(section)
+  }
+  await expect(page.getByRole('heading', { name: 'Сравнение соседних сечений' })).toBeVisible()
+  await expect(page.getByLabel('Исполнение из справочника')).toHaveCount(0)
+  await page.reload()
+  await expect(page.getByTestId('recommended-section')).toHaveText('2,5')
+  await page.getByRole('button', { name: 'Сохранить', exact: true }).click()
+  await expect(page.getByText('Расчёт сохранён в истории.')).toBeVisible()
+  await page.getByRole('button', { name: 'Профессиональный', exact: true }).click()
+  await page.goto('./#/history')
+  await expect(page.getByText(/^2,5 мм² ·/)).toBeVisible()
+  await page.getByRole('button', { name: 'Открыть', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Автоматический', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByTestId('recommended-section')).toHaveText('2,5')
+})
+
+test('бытовая техника в A2 и двигатель 400 В в B2', async ({ page }) => {
+  await page.goto('./')
+  await page.getByLabel('Назначение линии').selectOption('appliance')
+  await page.getByLabel('Способ прокладки').selectOption('insulation')
+  await page.getByLabel('Мощность', { exact: true }).fill('2')
+  await page.getByRole('textbox', { name: /^Длина трассы/ }).fill('10')
+  await page.getByLabel('Эти условия подходят моей линии').check()
+  await expect(page.getByTestId('recommended-section')).toHaveText('1,5')
+  await page.getByLabel('Назначение линии').selectOption('motor')
+  await page.getByRole('button', { name: '3 фазы', exact: true }).click()
+  await page.getByLabel('Способ прокладки').selectOption('pipe')
+  await page.getByRole('button', { name: 'По току', exact: true }).click()
+  await page.getByRole('textbox', { name: 'Ток нагрузки', exact: true }).fill('18')
+  await page.getByLabel('Эти условия подходят моей линии').check()
+  await expect(page.getByTestId('recommended-section')).toHaveText('—')
+  await page.getByRole('textbox', { name: /^Коэффициент мощности/ }).fill('0,8')
+  await page.getByLabel('Температура воздуха').selectOption('40')
+  await page.getByLabel('Эти условия подходят моей линии').check()
+  await expect(page.getByTestId('recommended-section')).toHaveText('4')
+  await page.getByText('Подробнее о расчёте', { exact: true }).click()
+  await expect(page.getByText(/Проверьте пусковой режим двигателя/)).toBeVisible()
+  await page.getByLabel('Способ прокладки').selectOption('ground')
+  await expect(page.getByTestId('recommended-section')).toHaveText('—')
+  await expect(page.getByText('Оценка падения напряжения:', { exact: true })).toBeVisible()
 })
