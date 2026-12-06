@@ -248,3 +248,31 @@ details[open] > summary svg { transform: rotate(180deg); }
 .length-adjust { display: grid; gap: 5px; margin-top: -6px; color: var(--muted); font-size: 11px; }
 .length-adjust input { width: 100%; }
 .guided-hint { display: grid; gap: 5px; background: var(--surface-2); border-radius: 8px; padding: 10px 12px; margin-top: 10px; }
+
+.numeric-control { display: grid; gap: 5px; min-width: 0; align-content: start; }
+.calculator-slider { display: block; width: 100%; min-width: 0; height: 24px; margin: 0; cursor: pointer; }
+.quick-choices { display: flex; flex-wrap: wrap; gap: 5px; }
+.quick-choices button { min-height: 34px; padding: 3px 9px; border: 1px solid var(--border); border-radius: 7px; background: var(--surface-2); color: var(--text); font-size: 12px; font-weight: 680; }
+.quick-choices button:hover, .quick-choices button[aria-pressed="true"] { border-color: var(--chart-accent); background: var(--accent-soft); color: var(--amber); }
+.calculator-workspace .control-stack { gap: 12px; }
+.calculator-workspace .panel-heading { margin-bottom: 14px; }
+.calculator-workspace .calculator-grid { gap: 14px; }
+.calculator-workspace .hero-result { min-height: 0; }
+.calculator-workspace .result-panel > :is(.warning-block, .guided-hint, details) { margin-top: 12px; }
+.calculator-workspace .result-list > div, .calculator-workspace .chart-table :is(td, th) { padding-block: 6px; }
+.calculator-workspace :is(.parameter-details, .result-details) > summary { cursor: pointer; min-height: 32px; }
+.calculator-workspace :is(.parameter-details, .result-details) > summary::after { content: '+'; color: var(--chart-accent); font-size: 16px; }
+.calculator-workspace :is(.parameter-details, .result-details)[open] > summary::after { content: '−'; }
+.calculator-workspace :is(.parameter-details, .result-details) > summary:has(svg)::after { content: none; }
+.compact-result { display: grid; justify-items: start; align-content: start; gap: 4px; }
+.compact-result strong { overflow-wrap: anywhere; min-width: 0; }
+.compact-result h3 { font-size: 13px; font-weight: 650; color: #cacfd9; }
+.calculator-guidance { margin-top: 12px; display: grid; gap: 5px; }
+@media (pointer: coarse) {
+  .quick-choices button { min-height: 42px; }
+  .calculator-slider { height: 30px; }
+}
+@media print {
+  .calculator-workspace .compact-result { background: white; border-color: #bcbcbc; color: black; }
+  .calculator-workspace .compact-result :is(h3, strong) { color: black; }
+}

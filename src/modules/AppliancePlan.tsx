@@ -37,16 +37,17 @@ export default function AppliancePlan() {
           <Field label="Что указано на табличке"><select value={load.mode} onChange={event => updateLoad({ ...load, mode: event.target.value as Load['mode'], value: null })}>
             <option value="current">Рабочий ток</option><option value="power">Входная мощность</option>
           </select></Field>
-          <NumberField label="Количество" value={load.count} onChange={count => updateLoad({ ...load, count })} />
+          <NumberField label="Количество" range={{ min: 1, max: 10, step: 1 }} value={load.count} onChange={count => updateLoad({ ...load, count })} />
           <NumberField key={load.mode} label={load.mode === 'current' ? 'Рабочий ток' : 'Входная мощность'}
-            unit={load.mode === 'current' ? 'А' : 'Вт'} value={load.value} onChange={value => updateLoad({ ...load, value })} />
+            unit={load.mode === 'current' ? 'А' : 'Вт'}
+            range={load.mode === 'current' ? { min: 0.5, max: 32, step: 0.5 } : { min: 50, max: 4000, step: 50 }} value={load.value} onChange={value => updateLoad({ ...load, value })} />
         </div>
         {loads.length > 1 && <button className="button small" onClick={() => setLoads(previous => previous.filter(item => item.id !== load.id))}>Убрать прибор {index + 1}</button>}
       </fieldset>)}
       <button className="button" onClick={() => setLoads(previous => [...previous, newLoad()])}><Plus size={16}/> Добавить прибор</button>
       {dedicatedCooker && <label className="catalogue-confirm small"><input type="checkbox" checked={cooker} onChange={event => setCooker(event.target.checked)} />Это отдельная линия однофазной электроплиты</label>}
       <div className="two-fields">
-        <NumberField label="Длина от щита" unit="м" value={line.distanceM} onChange={distanceM => setLine({ ...line, distanceM })} />
+        <NumberField label="Длина от щита" unit="м" range={{ min: 1, max: 100, step: 1 }} value={line.distanceM} onChange={distanceM => setLine({ ...line, distanceM })} />
         <Field label="Способ прокладки"><select value={line.installation} onChange={event => setLine({ ...line, installation: event.target.value as HouseholdLine['installation'], confirmed: false })}>
           {INSTALLATION_METHODS.map(method => <option key={method.value} value={method.value}>{method.label}</option>)}
         </select></Field>
@@ -56,16 +57,18 @@ export default function AppliancePlan() {
       <details className="parameter-details" open={!loads.every(load => load.mode === 'current') || undefined}>
         <summary>Коэффициент мощности и защита</summary>
         <NumberField label="Коэффициент мощности" hint="Один известный коэффициент для всех приборов. Для неодинаковых нагрузок используйте профессиональный расчёт." value={line.powerFactor} onChange={powerFactor => setLine({ ...line, powerFactor })} />
-        <div className="two-fields">
+        <details className="parameter-details"><summary>Профессиональный · данные автомата</summary><div className="two-fields">
           <NumberField label="Номинал автомата In" unit="А" value={nominal} onChange={setNominal} />
           <NumberField label="Ток срабатывания автомата I₂" unit="А" value={operating} onChange={setOperating} />
         </div>
-        <Field label="Документ на автомат"><input value={deviceSource} onChange={event => setDeviceSource(event.target.value)} /></Field>
+        <Field label="Документ на автомат"><input value={deviceSource} onChange={event => setDeviceSource(event.target.value)} /></Field></details>
       </details>
     </section>
     <section className="panel result-panel" aria-label="Результат бытовой линии" aria-live="polite">
-      <h2>Предварительное сечение</h2>
-      <strong className="led-big" data-testid="household-section">{format(result.cable?.profileCandidateSection, 'мм²')}</strong>
+      <div className="hero-result compact-result">
+        <h3>Предварительное сечение</h3>
+        <strong data-testid="household-section">{format(result.cable?.profileCandidateSection, 'мм²')}</strong>
+      </div>
       {result.message && <p className="small guided-hint">{result.message}</p>}
       <dl className="result-list">
         <div><dt>Сумма рабочих токов</dt><dd data-testid="household-current">{format(result.current, 'А')}</dd></div>

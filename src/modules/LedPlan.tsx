@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { ArrowRight, Cable, Lightbulb, Plug, Plus, Zap } from 'lucide-react'
 import { INSTALLATION_METHODS } from '../engineering'
-import { Field, format, NumberField } from '../ui'
+import { Field, format, NumberField, numericChoices, QuickChoices } from '../ui'
 import { calculateLedMains, calculateLedSupply, ledVoltages, type calculateLedBranch, type LedBranch, type LedFeed, type LedMains, type LedVoltage } from './led-plan'
+import { conductorChoices } from './controls'
 import './led-plan.css'
 
 type Branch = LedBranch & { id: string }
@@ -21,18 +22,15 @@ const newSupply = (): Supply => ({ id: crypto.randomUUID(), voltage: 12, reserve
 function FeedFields({ value, change, mains = false }: { value: LedFeed; change: (feed: LedFeed) => void; mains?: boolean }) {
   return <>
     <div className="two-fields">
-      <NumberField label={mains ? 'От щита до блока' : 'От блока до ленты'} unit="м" hint="В одном направлении." value={value.distanceM} onChange={distanceM => change({ ...value, distanceM })} />
+      <NumberField label={mains ? 'От щита до блока' : 'От блока до ленты'} unit="м" hint="В одном направлении" range={{ min: 0.5, max: 30, step: 0.5 }} value={value.distanceM} onChange={distanceM => change({ ...value, distanceM })} />
       <Field label="Условия прокладки">
         <select value={value.installation} onChange={event => change({ ...value, installation: event.target.value as LedFeed['installation'], confirmed: false })}>
           {INSTALLATION_METHODS.map(method => <option value={method.value} key={method.value}>{method.value === 'open' ? 'Открыто на стене' : method.label}</option>)}
         </select>
       </Field>
-      <Field label="Материал питающего провода">
-        <select value={value.material} onChange={event => change({ ...value, material: event.target.value as LedFeed['material'], confirmed: false })}>
-          <option value="copper">Медь</option><option value="aluminium">Алюминий</option>
-        </select>
-      </Field>
     </div>
+    <QuickChoices label="Материал питающего провода" value={value.material} choices={conductorChoices}
+      onChange={material => change({ ...value, material, confirmed: false })}/>
     {value.installation === 'open' && value.material === 'copper' && <label className="catalogue-confirm small led-confirm">
       <input type="checkbox" checked={value.confirmed} onChange={event => change({ ...value, confirmed: event.target.checked })} />
       <span>{mains ? 'ККЗ ВВГ-Пнг(А)-LSLTx' : 'ККЗ ВВГ-П'}, 3 жилы. Один кабель на стене, воздух до 30 °C, без трубы и теплоизоляции.</span>
@@ -59,18 +57,20 @@ function SupplyPanel({ supply, index, change, remove }: { supply: Supply; index:
     <div className="led-title"><h2>{supplyTitle}</h2>{remove && <button className="button small" onClick={remove}>Удалить блок {index + 1}</button>}</div>
     <div className="calculator-grid">
       <div className="panel parameters module-parameters control-stack">
-        <div className="two-fields">
-          <Field label="Напряжение ленты"><select value={supply.voltage} onChange={event => change({ ...supply, voltage: Number(event.target.value) as LedVoltage })}>
-            {ledVoltages.map(voltage => <option key={voltage} value={voltage}>{voltage} В</option>)}
-          </select></Field>
-          <NumberField label="Запас мощности" unit="%" value={supply.reservePct} onChange={reservePct => change({ ...supply, reservePct })} />
+        <div className="field"><span>Напряжение ленты</span>
+          <QuickChoices label="Напряжение ленты" value={supply.voltage} choices={numericChoices(ledVoltages, 'В')}
+            onChange={voltage => change({ ...supply, voltage: voltage as LedVoltage })}/>
         </div>
+        <details className="parameter-details"><summary>Запас мощности · {format(supply.reservePct, '%')}</summary>
+          <NumberField label="Запас мощности" unit="%" value={supply.reservePct} onChange={reservePct => change({ ...supply, reservePct })}
+            range={{ min: 0, max: 50, step: 1 }}/>
+        </details>
         {supply.branches.map((branch, n) => {
           const setBranch = (updated: Branch) => change({ ...supply, branches: supply.branches.map(item => item.id === branch.id ? updated : item) })
           return <fieldset key={branch.id} className="led-fields"><legend>Участок {n + 1}</legend>
             <div className="two-fields">
-              <NumberField label="Длина ленты" unit="м" value={branch.lengthM} onChange={lengthM => setBranch({ ...branch, lengthM })} />
-              <NumberField label="Мощность одного метра" unit="Вт/м" value={branch.wattsPerMetre} onChange={wattsPerMetre => setBranch({ ...branch, wattsPerMetre })} />
+              <NumberField label="Длина ленты" unit="м" range={{ min: 0.5, max: 20, step: 0.5 }} value={branch.lengthM} onChange={lengthM => setBranch({ ...branch, lengthM })} />
+              <NumberField label="Мощность одного метра" unit="Вт/м" range={{ min: 1, max: 30, step: 0.1 }} value={branch.wattsPerMetre} onChange={wattsPerMetre => setBranch({ ...branch, wattsPerMetre })} />
             </div>
             <FeedFields value={branch.feed} change={feed => setBranch({ ...branch, feed })} />
             {supply.branches.length > 1 && <button className="button small" onClick={() => change({ ...supply, branches: supply.branches.filter(item => item.id !== branch.id) })}>Удалить участок {n + 1}</button>}
@@ -94,8 +94,10 @@ function SupplyPanel({ supply, index, change, remove }: { supply: Supply; index:
       </div>
       <div className="results-stack">
         <section className="panel result-panel" aria-live="polite">
-          <h3>Мощность блока с запасом</h3>
-          <strong className="led-big" data-testid="led-required">{format(values.requiredW, 'Вт')}</strong>
+          <div className="hero-result compact-result">
+            <h3>Мощность блока с запасом</h3>
+            <strong data-testid="led-required">{format(values.requiredW, 'Вт')}</strong>
+          </div>
           <p>Ленты суммарно: {format(values.powerW, 'Вт')}</p>
           {values.requiredW !== null && !values.lossesComplete && <p className="small status-amber">Нижняя оценка. Потери непроверенных линий не учтены.</p>}
         </section>
@@ -113,8 +115,10 @@ function SupplyPanel({ supply, index, change, remove }: { supply: Supply; index:
         {values.segments.map((result, n) => {
           const branch = supply.branches[n]!
           return <section className="panel result-panel" aria-label={`Результат участка ${n + 1}`} key={branch.id}>
-            <h3>Участок {n + 1} · предварительное сечение</h3>
-            <strong className="led-big" data-testid="led-section">{format(result?.cable.section, 'мм²')}</strong>
+            <div className="hero-result compact-result">
+              <h3>Участок {n + 1} · предварительное сечение</h3>
+              <strong data-testid="led-section">{format(result?.cable.section, 'мм²')}</strong>
+            </div>
             <p className="small">{result?.cable.reason ?? (result ? '' : 'Укажите длину ленты и мощность одного метра.')}</p>
             <dl className="result-list">
               <div><dt>Мощность ленты</dt><dd>{format(result?.powerW, 'Вт')}</dd></div>
@@ -123,12 +127,12 @@ function SupplyPanel({ supply, index, change, remove }: { supply: Supply; index:
               <div><dt>Потери в питающем проводе</dt><dd>{format(result?.cable.metrics?.powerLossW, 'Вт')}</dd></div>
               <div><dt>Напряжение на входе ленты</dt><dd>{format(result?.cable.metrics?.endVoltageV, 'В')}</dd></div>
             </dl>
-            <div className="led-diagram" aria-label={`Схема питания участка ${n + 1}`}>
+            <details className="result-details"><summary>Схема питания</summary><div className="led-diagram" aria-label={`Схема питания участка ${n + 1}`}>
               <span><Zap size={18}/>Сеть 230 В<small>{format(mains?.feed.distanceM, 'м')} · {format(mainsResult?.cable?.section, 'мм²')}</small></span><ArrowRight size={14} aria-hidden="true"/>
               <span><Plug size={18}/>Блок питания<small>{supply.voltage} В · {format(values.requiredW, 'Вт')}</small></span><ArrowRight size={14} aria-hidden="true"/>
               <span><Cable size={18}/>Провод<small>{format(branch.feed.distanceM, 'м')} · {format(result?.cable.section, 'мм²')}</small></span><ArrowRight size={14} aria-hidden="true"/>
               <span><Lightbulb size={18}/>Лента<small>{format(branch.lengthM, 'м')} · {format(result?.powerW, 'Вт')}</small></span>
-            </div>
+            </div></details>
           </section>
         })}
         <details className="panel result-panel led-details"><summary>Подробнее о расчёте</summary>
