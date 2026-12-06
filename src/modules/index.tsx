@@ -1,3 +1,6 @@
+import AppliancePlan from './AppliancePlan'
+import { householdAppliances } from './appliance-plan'
+import LedPlan from './LedPlan'
 import { useEffect, useState } from 'react'
 import { ArrowRight, Cable, Calculator, ChevronLeft, Copy, Cpu, Download, History, Printer, RotateCcw, Search, Share2, ShieldCheck, SlidersHorizontal, Star, Zap } from 'lucide-react'
 import { copyReport, createShareUrl, downloadCsv, downloadPdf, shareReport, type Report } from '../reports'
@@ -58,13 +61,23 @@ function searchText(value: string) {
   return value.toLocaleLowerCase('ru').replaceAll('ё', 'е')
 }
 
+const searchAliases: Partial<Record<string, string>> = {
+  'appliance-total': householdAppliances.join(' '),
+  'led-supply': 'LED лента светодиоды диммер источник 5 12 24 48',
+  'motor-current': 'компрессор ЧПУ сварка сварочный инвертор шпиндель ПЧ VFD насосная станция',
+  'low-voltage-wire': 'постоянный ток 12 24 48',
+  'fault-loop': 'петля фаза ноль',
+  'rcbo': 'АВДТ дифавтомат',
+  'rcd-rating': 'УЗО ВДТ',
+}
+
 function Catalog() {
   const [query, setQuery] = useState('')
   const [favoritesOnly, setFavoritesOnly] = useState(false)
   const favorites = useFavorites()
   const tokens = searchText(query).trim().split(/\s+/).filter(Boolean)
   const shown = modules.filter(({ id, title, description, group }) => {
-    const match = searchText(`${title} ${description} ${group} ${id}`)
+    const match = searchText(`${title} ${description} ${group} ${id} ${searchAliases[id] ?? ''}`)
     return (!favoritesOnly || favorites.values.includes(id)) && tokens.every((token) => match.includes(token))
   })
 
@@ -74,6 +87,7 @@ function Catalog() {
       <label className="field module-search-field"><span className="sr-only">Поиск по калькуляторам</span>
         <Search size={17} aria-hidden="true" /><input value={query} onChange={(event) => setQuery(event.currentTarget.value)}
           type="search" placeholder="Поиск по калькуляторам" />
+        {query && <button className="button small" type="button" onClick={() => setQuery('')}>Очистить</button>}
       </label>
       <button className="button" type="button" aria-pressed={favoritesOnly} onClick={() => setFavoritesOnly(!favoritesOnly)}>
         <Star size={16} fill={favoritesOnly ? 'currentColor' : 'none'} /> Избранное
@@ -178,12 +192,15 @@ function ModulePage({ module, initialInput }: { module: CalculatorModule; initia
     }
   }
 
-  return <section className="module-page">
-    <div className="page-intro"><div>
-      <a className="module-back" href="#/calculators"><ChevronLeft size={16} /> Все калькуляторы</a>
-      <h1>{module.title}</h1><p>{module.description}</p>
-    </div><Favorite id={module.id} title={module.title} favorites={favorites} /></div>
-    <div className="calculator-grid">
+  const visibleFields = module.fields.filter(item => !item.visible || item.visible(values))
+  const optionalFields = visibleFields.filter(item => 'optional' in item && item.optional)
+  const requiredFields = visibleFields.filter(item => !optionalFields.includes(item))
+  const renderField = (item: FieldDefinition) => <InputField key={item.name} definition={item}
+    value={values[item.name] ?? ''} onChange={(value) => {
+      setValues((current) => ({ ...current, [item.name]: value }))
+      setFeedback('')
+    }} />
+  const originalForm = <div className="calculator-grid">
       <section className="panel parameters module-parameters">
         <div className="panel-heading"><span className="leading-icon"><SlidersHorizontal size={19} /></span><div><h2>Параметры</h2></div>
           <button type="button" className="icon-button" aria-label="Сбросить параметры" onClick={() => {
@@ -202,11 +219,10 @@ function ModulePage({ module, initialInput }: { module: CalculatorModule; initia
               {equipmentPresets.map(([name, power]) => <option key={name} value={name}>{name} · {format(power)} Вт</option>)}
             </select>
           </Field>}
-          {module.fields.filter((item) => !item.visible || item.visible(values)).map((item) =>
-            <InputField key={item.name} definition={item} value={values[item.name] ?? ''} onChange={(value) => {
-              setValues((current) => ({ ...current, [item.name]: value }))
-              setFeedback('')
-            }} />)}
+          {requiredFields.map(renderField)}
+          {optionalFields.length > 0 && <details className="parameter-details"><summary>Дополнительные данные</summary>
+            {optionalFields.map(renderField)}
+          </details>}
         </div>
       </section>
       <div className="results-stack">
@@ -232,6 +248,18 @@ function ModulePage({ module, initialInput }: { module: CalculatorModule; initia
         {(feedback || favorites.error) && <p className="module-feedback" role="status">{feedback || favorites.error}</p>}
       </div>
     </div>
+  return <section className="module-page">
+    <div className="page-intro"><div>
+      <a className="module-back" href="#/calculators"><ChevronLeft size={16} /> Все калькуляторы</a>
+      <h1>{module.title}</h1><p>{module.description}</p>
+    </div><Favorite id={module.id} title={module.title} favorites={favorites} /></div>
+    {module.id === 'led-supply' || module.id === 'appliance-total' ? <>
+      {module.id === 'led-supply' ? <LedPlan /> : <AppliancePlan />}
+      <details className="parameter-details" open={initialInput !== undefined}>
+        <summary>{module.id === 'led-supply' ? 'Отдельный быстрый расчёт мощности и экспорт' : 'Список нагрузок и экспорт'}</summary>
+        {originalForm}
+      </details>
+    </> : originalForm}
   </section>
 }
 

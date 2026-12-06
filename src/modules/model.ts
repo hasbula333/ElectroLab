@@ -54,7 +54,16 @@ export function numeric(value: string | undefined, label: string): number {
   requireInput(/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(clean), `Укажите число в поле «${label}».`)
   const result = Number(clean)
   requireInput(Number.isFinite(result) && Math.abs(result) <= 1e12, `Проверьте диапазон поля «${label}».`)
+  requireInput(result !== 0 || !/[1-9]/.test(clean.replace(/e[+-]?\d+$/i, '')), `Проверьте диапазон поля «${label}».`)
   return result
+}
+
+export function withinLimit(value: number, limit: number): boolean {
+  // Allow for floating-point arithmetic at exact equality with a calculated limit.
+  return value <= limit || (
+    Number.isFinite(value) && Number.isFinite(limit) &&
+    value - limit <= 4 * Number.EPSILON * Math.max(Math.abs(value), Math.abs(limit))
+  )
 }
 
 export function field(name: string, label: string, help: string, options: {
@@ -112,6 +121,7 @@ export function result(values: Reading[], notes: string[] = [], status: Status =
 interface Input {
   n: (name: string) => number
   s: (name: string) => string
+  has: (name: string) => boolean
 }
 
 export function calculator(
@@ -144,7 +154,7 @@ export function calculator(
         }
         return value
       }
-      return calculate({ n, s })
+      return calculate({ n, s, has: name => Boolean(values[name]?.trim()) })
     },
   }
 }

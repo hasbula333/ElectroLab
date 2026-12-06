@@ -1,12 +1,15 @@
 import { INSTALLATION_METHODS, MATERIAL_ESTIMATES, STANDARD_SECTIONS } from './data'
+import { catalogueMinimum, findCatalogueCable, resolveCatalogueEntries, type CatalogueEntry } from './catalogue'
 import { lineMetrics, temperatureAdjustedResistance } from './electrical'
-import type { CableCheck, CableInput, CableProfile, CableProfileEntry, CableResult, SectionMetrics } from './types'
+import type { CableCheck, CableInput, CableProfile, CableResult, SectionMetrics } from './types'
 
 const isPositive = (value: number) => Number.isFinite(value) && value > 0
 const isRatio = (value: number) => isPositive(value) && value <= 1
 const isPositiveInteger = (value: number) => Number.isSafeInteger(value) && value > 0
 const isStandard = (section: number) => STANDARD_SECTIONS.some(value => value === section)
 const formatNumber = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 })
+const atMost = (value: number, limit: number) =>
+  value <= limit || value - limit <= 4 * Number.EPSILON * Math.max(Math.abs(value), Math.abs(limit))
 
 function validate(input: CableInput): string[] {
   const errors: string[] = []
@@ -75,7 +78,7 @@ function currentFor(input: CableInput): { loadCurrentA: number; designCurrentA: 
 }
 
 export function cableProfileContextKey(input: CableInput): string {
-  return JSON.stringify([
+  const context = [
     input.cableType.trim(),
     input.material,
     input.insulation,
@@ -92,10 +95,12 @@ export function cableProfileContextKey(input: CableInput): string {
     input.earthing,
     input.installation === 'ground' ? input.soilResistivity : null,
     input.installation === 'ground' ? input.burialDepthM : null,
-  ])
+  ]
+  if (input.residentialCircuit && input.residentialCircuit !== 'general') context.push(input.residentialCircuit)
+  return JSON.stringify(context)
 }
 
-function matchingProfile(input: CableInput): { profile: CableProfile | null; reason: string } {
+function matchingManualProfile(input: CableInput): { profile: CableProfile | null; reason: string } {
   const profile = input.verifiedProfile
   if (profile === null) return { profile: null, reason: 'Добавьте паспортные данные для выбранного кабеля и условий прокладки.' }
   if (profile.contextKey !== cableProfileContextKey(input)) {
@@ -118,6 +123,30 @@ function matchingProfile(input: CableInput): { profile: CableProfile | null; rea
   return { profile, reason: '' }
 }
 
+function matchingProfile(input: CableInput) {
+  const { profile: manual, reason } = matchingManualProfile(input)
+  if (manual) {
+    return {
+      entries: manual.entries, minimum: manual.minimumSectionMm2, minimumSource: manual.source,
+      source: manual.source, conditions: manual.conditions, manual: true, annexG: false, reason: '',
+    }
+  }
+  const cable = findCatalogueCable(input.catalogueId)
+  if (!cable) return { entries: [], minimum: null, minimumSource: null, source: null, conditions: null, manual: false, annexG: false, reason }
+  const lookup = resolveCatalogueEntries(input)
+  const factors = lookup.factors
+    ? ` kT = ${formatNumber.format(lookup.factors.ambient)}, kG = ${formatNumber.format(lookup.factors.group)}.` : ''
+  const minimum = lookup.entries ? catalogueMinimum(cable, input) : null
+  return {
+    entries: lookup.entries ?? [],
+    minimum: minimum?.sectionMm2 ?? null,
+    minimumSource: minimum?.source ?? null,
+    source: lookup.entries ? cable.source : null,
+    conditions: lookup.entries ? cable.conditions + factors : null,
+    manual: false, annexG: Boolean(lookup.entries && cable.usesGostWiringStandard && input.supply !== 'dc'), reason: lookup.reason,
+  }
+}
+
 function supportedCircuit(input: CableInput): boolean {
   return input.loadedCores === (input.supply === 'ac3' ? 3 : 2)
 }
@@ -125,13 +154,60 @@ function supportedCircuit(input: CableInput): boolean {
 interface EvaluatedSection {
   metrics: SectionMetrics
   enoughVoltageData: boolean
+  noPhasorSolution: boolean
+}
+
+// Given the magnitude of the supply voltage and the receiving-end current,
+// choose the phasor solution continuous from zero current or length.
+function phasorVoltage(
+  input: CableInput, currentA: number, resistanceOhm: number, reactanceOhm: number,
+): { voltageDropV: number | null; maxLengthM: number | null } {
+  const factor = input.supply === 'ac3' ? Math.sqrt(3) : 2
+  const sinPhi = (input.powerFactorKind === 'leading' ? -1 : 1) *
+    Math.sqrt((1 - input.powerFactor) * (1 + input.powerFactor))
+  const relativeR = factor * currentA * (resistanceOhm / input.voltageV)
+  const relativeX = factor * currentA * (reactanceOhm / input.voltageV)
+  const inPhase = relativeR * input.powerFactor + relativeX * sinPhi
+  const transverse = Math.abs(relativeX * input.powerFactor - relativeR * sinPhi)
+  const magnitude = Math.hypot(inPhase, transverse)
+  if (!Number.isFinite(magnitude)) return { voltageDropV: null, maxLengthM: null }
+  if (magnitude === 0) return { voltageDropV: 0, maxLengthM: null }
+
+  // Solve (q + a·x)² + (b·x)² = 1 for both voltage limits q,
+  // where x is the relative magnitude of the impedance drop at the new length.
+  const axis = inPhase / magnitude
+  const limit = input.maxDropPct / 100
+  const low = 1 - limit
+  const lowTerm = limit * (2 - limit)
+  const lowCenter = low * axis
+  const lowRoot = Math.sqrt(lowCenter ** 2 + lowTerm)
+  const lowerCrossing = lowCenter < 0 ? lowRoot - lowCenter : lowTerm / (lowRoot + lowCenter)
+  const high = 1 + limit
+  const highTerm = limit * (2 + limit)
+  const highCenter = -high * axis
+  const highDiscriminant = highCenter ** 2 - highTerm
+  const upperCrossing = highCenter > 0 && highDiscriminant > 0
+    ? highTerm / (highCenter + Math.sqrt(highDiscriminant)) : Infinity
+  const firstCrossing = Math.min(
+    low + axis * lowerCrossing >= 0 ? lowerCrossing : Infinity,
+    Number.isFinite(upperCrossing) && high + axis * upperCrossing >= 0 ? upperCrossing : Infinity,
+  )
+  const maxLength = firstCrossing / magnitude * input.lengthM
+  const maxLengthM = isPositive(maxLength) ? maxLength : null
+  if (transverse > 1) return { voltageDropV: null, maxLengthM }
+
+  const projection = Math.sqrt((1 - transverse) * (1 + transverse))
+  if (projection <= inPhase) return { voltageDropV: null, maxLengthM }
+  const voltageDropV = input.voltageV * (inPhase + transverse * (transverse / (1 + projection)))
+  return { voltageDropV: Number.isFinite(voltageDropV) ? voltageDropV : null, maxLengthM }
 }
 
 function evaluate(
   input: CableInput,
   currentA: number,
   sectionMm2: number,
-  profileEntry?: CableProfileEntry,
+  profileEntry?: CatalogueEntry,
+  annexG = false,
 ): EvaluatedSection | null {
   if (!supportedCircuit(input) || !isStandard(sectionMm2)) return null
 
@@ -145,21 +221,35 @@ function evaluate(
 
   const acFactor = input.supply === 'dc' ? 1 : (profileEntry?.acResistanceFactor ?? 1)
   const conductorResistanceOhm = resistanceAtTemperature * acFactor
+  const reactanceOhm = input.reactanceOhmKm === null ? null : input.reactanceOhmKm * lengthKm
   const result = lineMetrics({
     supply: input.supply,
     currentA,
     resistanceOhm: conductorResistanceOhm,
-    reactanceOhm: input.reactanceOhmKm === null ? null : input.reactanceOhmKm * lengthKm,
+    reactanceOhm,
     powerFactor: input.powerFactor,
     powerFactorKind: input.powerFactorKind,
   })
   if (!result) return null
 
-  const { voltageDropV, powerLossW } = result
+  const useAnnexG = annexG && profileEntry && (input.powerFactorKind === 'lagging' || input.powerFactor === 1)
+  // ГОСТ Р 50571.5.52-2011, приложение G: справочные ρ и λ для оценки ΔU.
+  const referenceDrop = useAnnexG ? lineMetrics({
+    supply: input.supply,
+    currentA,
+    resistanceOhm: (input.material === 'copper' ? 0.0225 : 0.036) * input.lengthM / sectionMm2,
+    reactanceOhm: (input.reactanceOhmKm ?? 0.08) * lengthKm,
+    powerFactor: input.powerFactor,
+    powerFactorKind: input.powerFactorKind,
+  }) : null
+  const phasor = !referenceDrop && input.supply !== 'dc' && reactanceOhm !== null
+    ? phasorVoltage(input, currentA, conductorResistanceOhm, reactanceOhm) : null
+  const voltageDropV = referenceDrop ? referenceDrop.voltageDropV : phasor ? phasor.voltageDropV : result.voltageDropV
+  const { powerLossW } = result
   const dropPct = voltageDropV === null ? null : (voltageDropV / input.voltageV) * 100
   const voltageDropPct = dropPct !== null && Number.isFinite(dropPct) ? dropPct : null
   const endVoltage = voltageDropV === null ? null : input.voltageV - voltageDropV
-  const maxLength = voltageDropPct === null || voltageDropPct === 0
+  const linearMaxLength = voltageDropPct === null || voltageDropPct === 0
     ? null
     : (input.maxDropPct / Math.abs(voltageDropPct)) * input.lengthM
   const ampacityA = profileEntry?.ampacityA ?? null
@@ -167,7 +257,8 @@ function evaluate(
 
   return {
     enoughVoltageData: Boolean(profileEntry) && (input.supply === 'dc' || profileEntry?.acResistanceFactor !== undefined) &&
-      voltageDropPct !== null,
+      (voltageDropPct !== null || phasor !== null),
+    noPhasorSolution: phasor !== null && phasor.voltageDropV === null,
     metrics: {
       sectionMm2,
       ampacityA,
@@ -177,7 +268,8 @@ function evaluate(
       conductorResistanceOhm,
       powerLossW,
       utilizationPct: utilization !== null && Number.isFinite(utilization) ? utilization : null,
-      maxLengthM: maxLength !== null && Number.isFinite(maxLength) ? maxLength : null,
+      maxLengthM: phasor ? phasor.maxLengthM
+        : linearMaxLength !== null && Number.isFinite(linearMaxLength) ? linearMaxLength : null,
     },
   }
 }
@@ -186,12 +278,13 @@ export function evaluateSection(input: CableInput, sectionMm2: number): SectionM
   if (validate(input).length) return null
   const current = currentFor(input)
   if (!current) return null
-  const { profile } = matchingProfile(input)
-  return evaluate(input, current.designCurrentA, sectionMm2, profile?.entries.find(entry => entry.sectionMm2 === sectionMm2))?.metrics ?? null
+  const { entries, annexG } = matchingProfile(input)
+  return evaluate(input, current.designCurrentA, sectionMm2, entries.find(entry => entry.sectionMm2 === sectionMm2), annexG)?.metrics ?? null
 }
 
 function fitsVoltage(section: EvaluatedSection, maxDropPct: number): boolean {
-  return section.enoughVoltageData && section.metrics.voltageDropPct !== null && Math.abs(section.metrics.voltageDropPct) <= maxDropPct
+  return section.enoughVoltageData && section.metrics.voltageDropPct !== null &&
+    atMost(Math.abs(section.metrics.voltageDropPct), maxDropPct)
 }
 
 const shortCircuit: CableCheck = {
@@ -214,8 +307,8 @@ function verifyOverload(input: CableInput, designCurrentA: number, ampacityA: nu
     !Number.isFinite(device.operatingCurrentA) || device.operatingCurrentA < device.nominalA
   ) return check
 
-  const fits = designCurrentA <= device.nominalA && device.nominalA <= ampacityA &&
-    device.operatingCurrentA <= 1.45 * ampacityA
+  const fits = atMost(designCurrentA, device.nominalA) && atMost(device.nominalA, ampacityA) &&
+    atMost(device.operatingCurrentA, 1.45 * ampacityA)
   return {
     ...check,
     status: fits ? 'passed' : 'failed',
@@ -235,8 +328,13 @@ function invalidResult(errors: string[]): CableResult {
     designCurrentA: null,
     thermalSection: null,
     voltageSection: null,
+    estimatedVoltageSection: null,
     normativeSection: null,
     recommendedSection: null,
+    profileCandidateSection: null,
+    profileSource: null,
+    profileConditions: null,
+    minimumSource: null,
     candidateSection: null,
     metrics: null,
     breaker: null,
@@ -251,70 +349,99 @@ export function calculateCable(input: CableInput): CableResult {
   if (!currents) return invalidResult(['Расчётный ток выходит за допустимый числовой диапазон.'])
 
   const { designCurrentA } = currents
-  const { profile, reason } = matchingProfile(input)
-  const entries = [...(profile?.entries ?? [])].sort((a, b) => a.sectionMm2 - b.sectionMm2)
+  const profile = matchingProfile(input)
+  const { reason, minimum: normativeSection, source: profileSource, conditions: profileConditions, minimumSource } = profile
+  const entries = [...profile.entries].sort((a, b) => a.sectionMm2 - b.sectionMm2)
+  const hasEntries = entries.length > 0
+  const hasAmpacity = hasEntries && entries.every(entry => entry.ampacityA !== null)
   const evaluated = entries.flatMap(entry => {
-    const section = evaluate(input, designCurrentA, entry.sectionMm2, entry)
+    const section = evaluate(input, designCurrentA, entry.sectionMm2, entry, profile.annexG)
     return section ? [section] : []
   })
-  const thermalSection = entries.find(entry => designCurrentA <= entry.ampacityA)?.sectionMm2 ?? null
+  const thermalSection = entries.find(entry => entry.ampacityA !== null && atMost(designCurrentA, entry.ampacityA))?.sectionMm2 ?? null
   const voltageSection = evaluated.find(section => fitsVoltage(section, input.maxDropPct))?.metrics.sectionMm2 ?? null
-  const normativeSection = profile?.minimumSectionMm2 ?? null
-  const suggested = normativeSection === null ? undefined : evaluated.find(section =>
-    section.metrics.ampacityA !== null && designCurrentA <= section.metrics.ampacityA &&
-    section.metrics.sectionMm2 >= normativeSection && fitsVoltage(section, input.maxDropPct)
-  )
+  const usesAnnexG = profile.annexG && (input.powerFactorKind === 'lagging' || input.powerFactor === 1)
+  const fitsEstimate = ({ voltageDropPct }: SectionMetrics) => voltageDropPct !== null && atMost(Math.abs(voltageDropPct), input.maxDropPct)
+  const estimatedVoltageSection = usesAnnexG
+    ? evaluated.find(section => fitsEstimate(section.metrics))?.metrics.sectionMm2 ?? null : null
+  const eligible = evaluated.filter(({ metrics, enoughVoltageData, noPhasorSolution }) =>
+    !noPhasorSolution && metrics.ampacityA !== null && atMost(designCurrentA, metrics.ampacityA) &&
+    (normativeSection === null || metrics.sectionMm2 >= normativeSection) &&
+    (!enoughVoltageData || (metrics.voltageDropPct !== null && atMost(Math.abs(metrics.voltageDropPct), input.maxDropPct))))
+  const withProtection = eligible.filter(section => verifyOverload(input, designCurrentA, section.metrics.ampacityA).status !== 'failed')
+  const suggested = normativeSection === null ? undefined : withProtection.find(section => fitsVoltage(section, input.maxDropPct))
   const recommendedSection = suggested?.metrics.sectionMm2 ?? null
-  const candidateSection = recommendedSection ?? input.trialSectionMm2
-  const metrics = suggested?.metrics ?? evaluate(
-    input, designCurrentA, candidateSection, entries.find(entry => entry.sectionMm2 === candidateSection),
-  )?.metrics ?? null
-  const enoughVoltageData = entries.length > 0 && evaluated.length === entries.length && evaluated.every(section => section.enoughVoltageData)
+  const profileCandidate = suggested ?? (usesAnnexG
+    ? withProtection.find(section => fitsEstimate(section.metrics))
+    : withProtection[0])
+  const profileCandidateSection = profileCandidate?.metrics.sectionMm2 ?? null
+  const candidateSection = profileCandidateSection ?? input.trialSectionMm2
+  const evaluatedCandidate = profileCandidate ?? evaluate(
+    input, designCurrentA, candidateSection, entries.find(entry => entry.sectionMm2 === candidateSection), profile.annexG,
+  )
+  const metrics = evaluatedCandidate?.metrics ?? null
+  const enoughVoltageData = hasEntries && evaluated.length === entries.length && evaluated.every(section => section.enoughVoltageData)
   const minimumFits = normativeSection !== null && entries.some(entry => entry.sectionMm2 >= normativeSection)
-  const overload = verifyOverload(input, designCurrentA, suggested?.metrics.ampacityA ?? null)
+  const overloadAmpacity = profileCandidate?.metrics.ampacityA ??
+    (withProtection.length === 0 ? eligible[0]?.metrics.ampacityA : null) ?? null
+  const overload = verifyOverload(input, designCurrentA, overloadAmpacity)
+  if (!profileCandidate && overload.status === 'pending' && input.protection) {
+    overload.detail = 'Номинал не подтверждён для итогового сечения. Сначала нужен применимый кандидат.'
+  }
 
+  const activeEntry = entries.find(entry => entry.sectionMm2 === candidateSection)
   const warnings = ['Для применения в проекте нужна независимая инженерная проверка исходных данных, результатов и защиты.']
-  if (profile) warnings.push('Паспортные данные и нормативный минимум введены пользователем. Их применимость нужно сверить с документом.')
-  else warnings.push(reason)
+  if (profile.manual) warnings.push('Паспортные данные и нормативный минимум введены пользователем. Их применимость нужно сверить с документом.')
+  if (reason) warnings.push(reason)
   if (!supportedCircuit(input)) warnings.push('Расчёт линии требует двух нагруженных проводников для DC и одной фазы или трёх для симметричной трёхфазной сети.')
   if (input.supply !== 'dc') {
-    warnings.push('Падение напряжения в AC рассчитано по линейному приближению для установившейся нагрузки без гармоник.')
-    if (input.powerFactor < 1 && input.reactanceOhmKm === null) warnings.push('Введите реактивное сопротивление жилы для оценки падения напряжения.')
-    if (profile && !enoughVoltageData) warnings.push('Проверьте сопротивление переменному току и полноту данных для всех доступных сечений.')
+    warnings.push(input.reactanceOhmKm !== null && !(usesAnnexG && activeEntry)
+      ? 'Фазорная модель AC использует заданный ток и коэффициент мощности на конце линии в установившемся режиме без гармоник.'
+      : 'Падение напряжения в AC оценено линейно для установившейся нагрузки без гармоник.')
+    if (usesAnnexG) warnings.push('Отклонение оценено по приложению G ГОСТ Р 50571.5.52-2011. Для проверки нужны фактические параметры AC выбранного кабеля.')
+    else if (input.powerFactor < 1 && input.reactanceOhmKm === null) warnings.push('Введите реактивное сопротивление жилы для оценки падения напряжения.')
+    if (hasEntries && !enoughVoltageData && !usesAnnexG) warnings.push('Проверьте сопротивление переменному току и полноту данных для всех доступных сечений.')
   }
-  const activeEntry = entries.find(entry => entry.sectionMm2 === candidateSection)
   if (metrics && !activeEntry) warnings.push('Сопротивление пробной жилы оценено по удельному сопротивлению материала. Сортамент и допустимость не подтверждены.')
   if (metrics && input.supply !== 'dc' && activeEntry?.acResistanceFactor === undefined) {
-    warnings.push('В оценке потерь и падения напряжения сопротивление переменному току приближено сопротивлением постоянному току.')
+    warnings.push(usesAnnexG && activeEntry
+      ? 'Потери оценены по сопротивлению постоянному току, приведённому к принятой температуре жилы.'
+      : 'В оценке потерь и падения напряжения сопротивление переменному току приближено сопротивлением постоянному току.')
   }
-  if (metrics?.voltageDropV !== null && metrics?.endVoltageV === null) {
+  if (evaluatedCandidate?.noPhasorSolution) {
+    warnings.push('При заданных напряжении и импедансе линия не может обеспечить расчётный ток по фазорной модели.')
+  } else if (metrics && metrics.voltageDropV !== null && metrics.endVoltageV === null) {
     warnings.push('Расчётное падение сравнимо с напряжением питания. Линейная модель не даёт применимого напряжения в конце линии.')
   }
   if (metrics?.voltageDropPct !== null && metrics?.voltageDropPct !== undefined && metrics.voltageDropPct < 0) {
-    warnings.push('Отрицательное падение соответствует повышению напряжения по линейной модели. Порог проверяется по модулю отклонения.')
+    warnings.push('Отрицательное падение соответствует повышению напряжения. Порог проверяется по модулю отклонения.')
   }
 
   const checks: CableCheck[] = [
     {
       id: 'thermal',
       label: 'Допустимый длительный ток',
-      status: thermalSection !== null ? 'passed' : profile ? 'failed' : 'pending',
-      detail: thermalSection !== null ? `От ${formatNumber.format(thermalSection)} мм² по введённым паспортным данным.`
-        : profile ? 'Ток нагрузки превышает длительный ток всех введённых сечений.' : reason,
+      status: thermalSection !== null ? 'passed' : hasAmpacity ? 'failed' : 'pending',
+      detail: thermalSection !== null ? `От ${formatNumber.format(thermalSection)} мм² по применимым данным профиля.`
+        : hasAmpacity ? 'Расчётный ток превышает длительный допустимый ток всех сечений профиля.'
+          : reason || 'Нет применимого длительно допустимого тока для непрерывного режима.',
     },
     {
       id: 'voltage-drop',
       label: 'Отклонение напряжения',
       status: voltageSection !== null ? 'passed' : enoughVoltageData ? 'failed' : 'pending',
       detail: voltageSection !== null ? `От ${formatNumber.format(voltageSection)} мм² среди сечений с достаточными данными.`
-        : enoughVoltageData ? 'Введённые сечения не укладываются в порог отклонения.' : 'Для проверки нормативного ряда нужны данные кабеля и схемы.',
+        : enoughVoltageData ? 'Введённые сечения не укладываются в порог отклонения.'
+          : estimatedVoltageSection !== null ? `Ориентир от ${formatNumber.format(estimatedVoltageSection)} мм² по приложению G. Параметры AC требуют подтверждения.`
+            : usesAnnexG ? 'Оценка по приложению G не нашла сечения в пределах порога.'
+              : 'Для проверки отклонения нужны параметры кабеля и схемы.',
     },
     {
       id: 'minimum',
       label: 'Минимальное сечение',
-      status: minimumFits ? 'passed' : profile ? 'failed' : 'pending',
+      status: normativeSection === null ? 'pending' : minimumFits ? 'passed' : 'failed',
       detail: normativeSection === null ? 'Нужен применимый нормативный минимум с указанием источника.'
-        : minimumFits ? `По введённому документу минимум ${formatNumber.format(normativeSection)} мм².`
+        : minimumFits ? `Минимум ${formatNumber.format(normativeSection)} мм². Источник: ${minimumSource}.`
           : 'Сечения в профиле меньше указанного нормативного минимума.',
     },
     overload,
@@ -327,22 +454,29 @@ export function calculateCable(input: CableInput): CableResult {
     if (thermalSection === strictest) limitingFactors.push('Нагрев')
     if (voltageSection === strictest) limitingFactors.push('Отклонение напряжения')
     if (normativeSection === strictest) limitingFactors.push('Нормативный минимум')
-    if (recommendedSection > strictest) limitingFactors.push('Доступные сечения и одновременное выполнение проверок')
+    if (recommendedSection > strictest) limitingFactors.push(overload.status === 'passed'
+      ? 'Доступные сечения и координация защиты' : 'Доступные сечения и одновременное выполнение проверок')
   }
-  const breaker = overload.status === 'passed' && input.protection
+  const breaker = profileCandidate && overload.status === 'passed' && input.protection
     ? { nominalA: input.protection.nominalA, detail: overload.detail }
     : null
 
   return {
-    status: recommendedSection !== null ? 'preliminary' : profile && enoughVoltageData ? 'no-fit' : 'partial',
+    status: recommendedSection !== null ? 'preliminary'
+      : hasAmpacity && (thermalSection === null || (supportedCircuit(input) && withProtection.length === 0)) ? 'no-fit' : 'partial',
     errors,
     warnings,
     checks,
     ...currents,
     thermalSection,
     voltageSection,
+    estimatedVoltageSection,
     normativeSection,
     recommendedSection,
+    profileCandidateSection,
+    profileSource,
+    profileConditions,
+    minimumSource,
     candidateSection,
     metrics,
     breaker,

@@ -1,3 +1,5 @@
+import { verifiedCableProfiles } from './profiles'
+
 export type CableProperties = Readonly<Partial<{
   conductor: string
   insulation: string
@@ -5,16 +7,21 @@ export type CableProperties = Readonly<Partial<{
   voltage: string
   temperature: string
   sections: string
+  dcResistance: string
+  currentRating: string
   application: string
   limitations: string
   installation: string
 }>>
 
 export type VerifiedCableProfile = Readonly<{
+  label: string
+  manufacturer: string
   edition: string
-  scope: string
-  checkedAt: string
+  locator: string
   url: string
+  supplementarySource?: SourceGuide
+  calculationProfiles?: readonly Readonly<{ id: string; label?: string }>[]
   properties: CableProperties
 }>
 
@@ -34,7 +41,6 @@ type CableReference = Readonly<{
   profiles: readonly VerifiedCableProfile[]
 }>
 
-export const referenceAccessCheck = '3 декабря 2026 г.'
 export const standardsCatalog = 'https://protect.gost.ru/'
 
 const kamkabel = { title: 'Каталог Камского кабеля', url: 'https://kamkabel.ru/' }
@@ -51,7 +57,7 @@ export const cableReferences: readonly CableReference[] = [
     verify: 'Уточните полную маркировку, число жил, класс проводника и условия прокладки.',
     standards: ['ГОСТ 31996'],
     catalog: kamkabel,
-    profiles: [],
+    profiles: verifiedCableProfiles.vvg,
   },
   {
     id: 'vvgng',
@@ -61,7 +67,7 @@ export const cableReferences: readonly CableReference[] = [
     verify: 'Проверьте точную категорию, указанную в скобках после «нг», и область применения этого исполнения.',
     standards: ['ГОСТ 31996', 'ГОСТ 31565'],
     catalog: energocabel,
-    profiles: [],
+    profiles: verifiedCableProfiles.vvgng,
   },
   {
     id: 'vvgng-ls',
@@ -71,7 +77,7 @@ export const cableReferences: readonly CableReference[] = [
     verify: 'Сверьте категорию после «нг», показатели дымо- и газовыделения и паспортные ограничения.',
     standards: ['ГОСТ 31996', 'ГОСТ 31565'],
     catalog: energocabel,
-    profiles: [],
+    profiles: verifiedCableProfiles['vvgng-ls'],
   },
   {
     id: 'nym',
@@ -81,7 +87,7 @@ export const cableReferences: readonly CableReference[] = [
     verify: 'Уточните исполнение J/O, наличие защитной жилы, маркировку стандарта и условия применения на улице.',
     standards: ['DIN VDE 0250-204'],
     catalog: lapp,
-    profiles: [],
+    profiles: verifiedCableProfiles.nym,
   },
   {
     id: 'pvs',
@@ -91,7 +97,7 @@ export const cableReferences: readonly CableReference[] = [
     verify: 'Сверьте назначение, допустимый способ монтажа, температурный диапазон и паспорт оборудования.',
     standards: ['ГОСТ 7399'],
     catalog: sevcable,
-    profiles: [],
+    profiles: verifiedCableProfiles.pvs,
   },
   {
     id: 'shvvp',
@@ -101,7 +107,7 @@ export const cableReferences: readonly CableReference[] = [
     verify: 'Проверьте назначение шнура, допустимую нагрузку и условия эксплуатации для конкретного изделия.',
     standards: ['ГОСТ 7399'],
     catalog: sevcable,
-    profiles: [],
+    profiles: verifiedCableProfiles.shvvp,
   },
   {
     id: 'kg',
@@ -111,7 +117,7 @@ export const cableReferences: readonly CableReference[] = [
     verify: 'Уточните допустимую подвижность линии, радиус изгиба, условия окружающей среды и исполнение марки.',
     standards: ['ГОСТ 24334'],
     catalog: kamkabel,
-    profiles: [],
+    profiles: verifiedCableProfiles.kg,
   },
   {
     id: 'sip',
@@ -121,7 +127,7 @@ export const cableReferences: readonly CableReference[] = [
     verify: 'Проверьте номер исполнения, назначение несущей жилы, параметры арматуры и расчёт пролётов.',
     standards: ['ГОСТ 31946'],
     catalog: kamkabel,
-    profiles: [],
+    profiles: verifiedCableProfiles.sip,
   },
   {
     id: 'avvg',
@@ -131,7 +137,7 @@ export const cableReferences: readonly CableReference[] = [
     verify: 'Сверьте материал жил и совместимость соединительных устройств, а также сортамент и условия прокладки.',
     standards: ['ГОСТ 31996'],
     catalog: kamkabel,
-    profiles: [],
+    profiles: verifiedCableProfiles.avvg,
   },
   {
     id: 'vbshv',
@@ -141,7 +147,7 @@ export const cableReferences: readonly CableReference[] = [
     verify: 'Проверьте конструкцию брони, условия прокладки в грунте и требования к присоединению брони.',
     standards: ['ГОСТ 31996'],
     catalog: kamkabel,
-    profiles: [],
+    profiles: verifiedCableProfiles.vbshv,
   },
   {
     id: 'pugv',
@@ -151,19 +157,32 @@ export const cableReferences: readonly CableReference[] = [
     verify: 'Уточните класс жилы, допустимый способ монтажа, способ оконцевания и совместимость клемм.',
     standards: ['ГОСТ 31947'],
     catalog: energocabel,
-    profiles: [],
+    profiles: verifiedCableProfiles.pugv,
+  },
+  {
+    id: 'solar',
+    label: 'H1Z2Z2-K',
+    search: ['солнечный', 'фотовольтаика', 'pv'],
+    description: 'Кабели для фотоэлектрических установок.',
+    verify: 'Сверьте полное обозначение исполнения, артикул и способ прокладки.',
+    standards: ['EN 50618'],
+    catalog: { title: 'Каталог Prysmian', url: 'https://www.prysmian.com/en/tecsun' },
+    profiles: verifiedCableProfiles.solar,
   },
 ]
 
 function normalize(query: string) {
-  return query.toLocaleLowerCase('ru').replace(/ё/g, 'е').replace(/[^\p{L}\p{N}]/gu, '')
+  return query.toLocaleLowerCase('ru').replace(/ё/g, 'е').replace(/(\d)[×хx](?=\d)/g, '$1x').replace(/[^\p{L}\p{N}]/gu, '')
 }
 
 export function searchCableReferences(query: string) {
   const terms = query.split(/\s+/).map(normalize).filter(Boolean)
 
   return cableReferences.filter((cable) => {
-    const searchable = [cable.label, cable.id, ...cable.search, cable.description, ...cable.standards]
+    const profileTerms = cable.profiles.flatMap(profile => [
+      profile.label, profile.manufacturer, profile.edition,
+    ])
+    const searchable = [cable.label, cable.id, ...cable.search, cable.description, ...cable.standards, ...profileTerms]
       .map(normalize)
       .join(' ')
 

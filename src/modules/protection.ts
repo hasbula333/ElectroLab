@@ -1,5 +1,5 @@
 import {
-  calculator, field, numeric, output, positive, requireInput, result, rows, safetyNote, select, source, table,
+  calculator, field, numeric, output, positive, requireInput, result, rows, safetyNote, select, source, table, withinLimit,
 } from './model'
 
 const protection = calculator.bind(null, 'Электрическая защита')
@@ -9,8 +9,8 @@ const iz = field('iz', 'Допустимый ток кабеля Iz, А', 'Дл�
 const nominal = field('nominal', 'Номинальный ток In, А', 'Номинальный ток устройства по паспорту.', { min: 1e-6 })
 const i2 = field('i2', 'Ток срабатывания I₂, А', 'Условный ток гарантированного срабатывания защиты от перегрузки по применимой документации.', { min: 1e-6 })
 const product = source('Укажите применимый пункт методики и паспорт выбранного аппарата.')
-const zLoop = field('z', 'Полное сопротивление Z, Ом', 'Модуль полного сопротивления петли или эквивалента источника и линии.', { min: 1e-9 })
-const uLoop = field('u', 'Напряжение, В', 'Для однофазной петли используйте фазное, для симметричного трёхфазного КЗ — линейное.', { min: 1e-6 })
+const zLoop = field('z', 'Полное сопротивление Zs, Ом', 'Модуль полного сопротивления петли от источника до места повреждения и обратно.', { min: 1e-9 })
+const uLoop = field('u', 'Фазное напряжение U₀, В', 'Напряжение между фазой и нейтралью источника.', { min: 1e-6 })
 const voltageCorrection = field('correction', 'Коэффициент напряжения c', 'Значение для рассматриваемого сценария максимального или минимального тока КЗ.', { min: 1e-6 })
 const jouleIntegral = field('integral', 'Интеграл Джоуля I²t, А²·с', 'Пропускаемая энергия из паспорта защиты или расчёта КЗ.', { min: 1e-6 })
 const k = field('k', 'Коэффициент k, А·√с/мм²', 'Значение для выбранного материала, изоляции и начальной и конечной температур.', { min: 1e-6 })
@@ -22,32 +22,38 @@ const earth = select('earthing', 'Система заземления', 'Выб�
 
 function overload(load: number, ampacity: number, rated: number, operating: number): boolean {
   requireInput(operating >= rated, 'Проверьте паспортный I₂: он должен быть не меньше In.')
-  return load <= rated && rated <= ampacity && operating <= 1.45 * ampacity
+  return load <= rated && rated <= ampacity && withinLimit(operating, 1.45 * ampacity)
 }
 
 export const protectionModules = [
   protection(13, 'breaker', 'Предварительный подбор автомата', 'Проверить номиналы серии по условиям координации с кабелем.', [
-    ib, iz, table('candidates', 'Аппараты серии', 'Одна строка на аппарат. Столбцы: In, А; I₂, А.'),
+    ib, iz, table('candidates', 'Аппараты серии', 'Одна строка на аппарат: In, А; I₂, А; отключающая способность, кА (если известна).'),
+    field('faultMax', 'Максимальный ток КЗ, кА', 'Максимальный ожидаемый ток в точке установки. Для аппарата и тока КЗ должны совпадать схема и напряжение.', { min: 1e-6, optional: true }),
     product,
-  ], ({ n, s }) => {
+  ], ({ n, s, has }) => {
+    const maximumFault = has('faultMax') ? n('faultMax') : null
     const load = n('ib')
     const ampacity = n('iz')
-    const applicable = rows(s('candidates'), [2], 'Аппараты серии')
-      .map(([rated, operating]) => ({
+    const applicable = rows(s('candidates'), [2, 3], 'Аппараты серии')
+      .map(([rated, operating, capacity]) => ({
         rated: positive(numeric(rated, 'In'), 'In'),
         operating: positive(numeric(operating, 'I₂'), 'I₂'),
+        capacity: capacity === undefined ? null : positive(numeric(capacity, 'Отключающая способность'), 'Отключающая способность'),
       }))
       .filter(({ rated, operating }) => overload(load, ampacity, rated, operating))
       .sort((left, right) => left.rated - right.rated)
-    const candidate = applicable[0]
+    const knownSuitable = maximumFault === null ? undefined
+      : applicable.find(row => row.capacity !== null && withinLimit(maximumFault, row.capacity))
+    const candidate = knownSuitable ?? applicable.find(row => maximumFault === null || row.capacity === null)
     return result([
       output('Предварительный номинал', candidate?.rated ?? 'Подходящего аппарата нет', candidate && 'А'),
       output('Предельное значение I₂', 1.45 * ampacity, 'А'),
+      output('Отключающая способность', knownSuitable ? 'Достаточна по введённым данным' : candidate ? 'Нужны данные о максимальном КЗ и аппарате' : 'Подходящего аппарата нет'),
     ], [
       'Проверены Ib ≤ In ≤ Iz и I₂ ≤ 1,45 × Iz для введённой серии.',
-      'Характеристика, отключающая способность, ток КЗ и время отключения проверяются отдельно.',
+      'Минимальный ток КЗ, время отключения, характеристика аппарата и пуск нагрузки проверяются отдельно.',
       `Документ: ${s('source')}`, safetyNote,
-    ], candidate ? 'passed' : 'failed')
+    ], candidate ? knownSuitable ? 'passed' : 'incomplete' : 'failed')
   }),
   protection(14, 'rcd-rating', 'Номинальный ток УЗО', 'Проверить номинальный ток УЗО по нагрузке и координации с аппаратом защиты.', [
     earth, ib, nominal,
@@ -88,7 +94,10 @@ export const protectionModules = [
   protection(16, 'fault-current', 'Ожидаемый ток короткого замыкания', 'Расчёт по известному эквивалентному сопротивлению для заданного вида КЗ.', [
     select('kind', 'Вид повреждения', 'Модель симметричной трёхфазной цепи или однофазной петли повреждения.', [
       ['loop', 'Однофазное КЗ'], ['three', 'Симметричное трёхфазное КЗ'],
-    ]), uLoop, zLoop, voltageCorrection,
+    ]),
+    { ...uLoop, label: 'Напряжение, В', help: 'Для однофазной петли укажите фазное напряжение, для трёхфазного КЗ — линейное.' },
+    { ...zLoop, label: 'Полное сопротивление Z, Ом', help: 'Для однофазного КЗ укажите импеданс всей петли, для симметричного трёхфазного — эквивалент одной фазы.' },
+    voltageCorrection,
     source('Укажите источник коэффициента напряжения и сценарий, для которого определено сопротивление.'),
   ], ({ n, s }) => {
     const three = s('kind') === 'three'
@@ -103,9 +112,9 @@ export const protectionModules = [
   ], ({ n, s }) => {
     const required = Math.sqrt(n('integral')) / n('k')
     const withinTime = n('time') <= n('limit')
-    const passed = required <= n('section')
+    const passed = withinLimit(required, n('section'))
     return result([
-      output('Расчётный минимум', required, 'мм²'),
+      output('Расчётный минимум', withinTime ? required : 'Не определяется', withinTime ? 'мм²' : undefined),
       output('Результат проверки', withinTime ? passed ? 'Условие выполнено' : 'Сечение недостаточно' : 'Вне области адиабатической модели'),
     ], ['I²t ≤ k²S²', `Документ: ${s('source')}`, safetyNote], withinTime ? passed ? 'passed' : 'failed' : 'incomplete')
   }),
@@ -137,10 +146,10 @@ export const protectionModules = [
     const minimum = Math.max(thermal, n('minimum'))
     const withinTime = n('time') <= n('limit')
     const candidate = rows(s('available'), [1], 'Доступные сечения')
-      .map(([size]) => positive(numeric(size, 'Сечение'), 'Сечение')).sort((a, b) => a - b).find((size) => size >= minimum)
+      .map(([size]) => positive(numeric(size, 'Сечение'), 'Сечение')).sort((a, b) => a - b).find((size) => withinLimit(minimum, size))
     return result([
       output('Предварительное сечение PE', withinTime ? candidate ?? 'В сортаменте отсутствует' : 'Вне области адиабатической модели', withinTime && candidate ? 'мм²' : undefined),
-      output('Адиабатический минимум', thermal, 'мм²'),
+      output('Адиабатический минимум', withinTime ? thermal : 'Не определяется', withinTime ? 'мм²' : undefined),
       output('Заданный нормативный минимум', n('minimum'), 'мм²'),
     ], [`Документ: ${s('source')}`, safetyNote], withinTime ? candidate ? 'passed' : 'failed' : 'incomplete')
   }),
@@ -154,10 +163,11 @@ export const protectionModules = [
     field('touch', 'Предельное напряжение прикосновения, В', 'Введите применимый предел для системы заземления и условий помещения.', { min: 1e-6, visible: (values) => values.earthing !== 'tn' }),
     field('residual', 'Номинальный ток УЗО IΔn, мА', 'Паспортное значение для выбранного УЗО.', { min: 1e-6, visible: (values) => values.earthing === 'tt' }),
     field('firstFault', 'Расчётный ток первого замыкания Id, А', 'Ожидаемый ток первого повреждения с учётом утечек и импеданса установки.', { visible: (values) => values.earthing === 'it' }),
-    { ...faultTime, visible: (values) => values.earthing === 'tt' },
+    field('faultMin', 'Минимальный ток повреждения, А', 'Минимальный ожидаемый ток в цепи. Время УЗО указывайте именно при этом токе.', { min: 1e-9, optional: true, visible: (values) => values.earthing === 'tt' }),
+    { ...faultTime, help: 'Гарантированное время срабатывания УЗО при расчётном токе повреждения. Проверьте кривую аппарата или применимые результаты измерения.', visible: (values) => values.earthing === 'tt' },
     field('requiredTime', 'Допустимое время отключения, с', 'Требование применимой методики для рассматриваемой цепи.', { min: 1e-6, visible: (values) => values.earthing === 'tt' }),
     product,
-  ], ({ n, s }) => {
+  ], ({ n, s, has }) => {
     const earthType = s('earthing')
     const notes = [`Документ: ${s('source')}`, safetyNote]
     if (earthType === 'tn') {
@@ -166,18 +176,26 @@ export const protectionModules = [
       return result([output('Ток повреждения', fault, 'А'), output('Ток отключения Ia', required, 'А')], [
         'Проверка TN по условию c × U₀ / Zs ≥ Ia.',
         ...notes,
-      ], fault >= required ? 'passed' : 'failed')
+      ], withinLimit(required, fault) ? 'passed' : 'failed')
     }
     if (earthType === 'it') {
       const product = n('ra') * n('firstFault')
-      return result([output('RA × Id', product, 'В'), output('Оценка первого повреждения', product <= n('touch') ? 'Предел соблюдён' : 'Предел превышен')], [
+      const allowed = withinLimit(product, n('touch'))
+      return result([output('RA × Id', product, 'В'), output('Оценка первого повреждения', allowed ? 'Предел соблюдён' : 'Предел превышен')], [
         'Проверка отключения при втором повреждении IT требует отдельного расчёта и проверки контроля изоляции.',
         ...notes,
-      ], product <= n('touch') ? 'incomplete' : 'failed')
+      ], allowed ? 'incomplete' : 'failed')
     }
     const product = n('ra') * n('residual') / 1000
-    const time = n('time') <= n('requiredTime')
-    return result([output('RA × IΔn', product, 'В'), output('Проверка времени', time ? 'Выполнена' : 'Предел превышен')], notes,
-      product <= n('touch') && time ? 'passed' : 'failed')
+    const time = withinLimit(n('time'), n('requiredTime'))
+    const fault = has('faultMin') ? n('faultMin') : null
+    const sufficientCurrent = fault !== null && withinLimit(n('residual') / 1000, fault)
+    const passesLimits = withinLimit(product, n('touch')) && time
+    return result([
+      output('RA × IΔn', product, 'В'),
+      output('Проверка времени', !time ? 'Предел превышен' : !sufficientCurrent ? 'Не подтверждена' : 'Выполнена'),
+      output('Ток повреждения', fault ?? 'Требуется минимальный ток', fault === null ? undefined : 'А'),
+    ], ['Время отключения проверяется по паспортной кривой или измерению именно при минимальном токе повреждения.', ...notes],
+      !passesLimits || (fault !== null && !sufficientCurrent) ? 'failed' : sufficientCurrent ? 'passed' : 'incomplete')
   }),
 ]

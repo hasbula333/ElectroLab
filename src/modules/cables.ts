@@ -2,7 +2,7 @@ import { lineMetrics, STANDARD_SECTIONS, temperatureAdjustedResistance, type Sup
 import { motorCurrent, motorFactors } from './equipment'
 import {
   calculator, checkedSupply, current, factor, field, length, numeric, output, phase, positive,
-  requireInput, result, rows, safetyNote, select, source, table, voltage,
+  requireInput, result, rows, safetyNote, select, source, table, voltage, withinLimit,
 } from './model'
 
 const cables = calculator.bind(null, 'Электрические кабели')
@@ -51,6 +51,7 @@ function circuit(n: ReadNumbers, s: ReadStrings, supply: Supply, amps: number, r
 }
 
 function operatingMetrics(n: ReadNumbers, s: ReadStrings, supply: Supply, amps: number, lengthM: number) {
+  if (amps === 0 || lengthM === 0) return { voltageDropV: 0, powerLossW: 0 }
   const fraction = lengthM / 1000
   const pf = supply === 'dc' ? 1 : n('factor')
   const reactance = supply === 'dc' || pf === 1 ? undefined : n('reactance') * fraction
@@ -81,9 +82,11 @@ function verifiedCandidates(
       return { areaMm, capacity, delta, drop: delta / volts * 100, losses: metrics.powerLossW }
     }).sort((a, b) => a.areaMm - b.areaMm)
   requireInput(new Set(entries.map(({ areaMm }) => areaMm)).size === entries.length, 'Укажите каждое сечение только один раз.')
-  const smallest = entries.find(({ areaMm, capacity, drop }) => areaMm >= minimum && capacity >= design && Math.abs(drop) <= limit)
-  const thermal = entries.find(({ capacity }) => capacity >= design)?.areaMm
-  const voltageSection = entries.find(({ drop }) => Math.abs(drop) <= limit)?.areaMm
+  const thermal = entries.find(({ capacity }) => withinLimit(design, capacity))?.areaMm
+  const voltageSection = entries.find(({ drop }) => withinLimit(Math.abs(drop), limit))?.areaMm
+  const smallest = entries.find(({ areaMm, capacity, drop }) =>
+    areaMm >= minimum && withinLimit(design, capacity) && withinLimit(Math.abs(drop), limit),
+  )
   const formReadings = [
     output('Предварительное сечение', smallest?.areaMm ?? 'Подходящего сечения в сортаменте нет', smallest ? 'мм²' : undefined),
     output('Ток нагрузки', amps, 'А'), output('Ток с запасом', design, 'А'),
@@ -95,7 +98,11 @@ function verifiedCandidates(
     output('Допустимый длительный ток', smallest.capacity, 'А'), output('Отклонение напряжения', smallest.drop, '%'),
     output('Напряжение на нагрузке', volts - smallest.delta, 'В'), output('Потери при токе с запасом', smallest.losses, 'Вт'),
   )
-  return result(formReadings, [`Документ: ${source}`, `Условия: ${conditions}`,
+  return result(formReadings, [
+    smallest
+      ? 'Выбрано первое сечение сортамента, которое проходит одновременно по длительному току, напряжению и заданному минимуму.'
+      : 'Ни одна строка введённого сортамента одновременно не проходит по длительному току, напряжению и заданному минимуму.',
+    `Документ: ${source}`, `Условия: ${conditions}`,
     'При изменении условий сверяйте введённый сортамент и допустимые токи. Проверка короткого замыкания и аппаратов защиты не выполнена.',
     safetyNote], smallest ? 'passed' : 'failed')
 }
@@ -191,7 +198,7 @@ export const cableModules = [
     const volts = n('voltage')
     const { voltageDropV } = operatingMetrics(n, s, checkedSupply(s('supply')), n('current'), n('length'))
     requireInput(voltageDropV !== null, 'Укажите параметры для оценки отклонения напряжения.')
-    const acceptable = Math.abs(voltageDropV) < volts
+    const acceptable = !withinLimit(volts, Math.abs(voltageDropV))
     return result([output('Падение напряжения', voltageDropV, 'В'), output('Относительное отклонение', voltageDropV / volts * 100, '%'),
       output('Напряжение на нагрузке', acceptable ? volts - voltageDropV : 'Вне области расчёта', acceptable ? 'В' : undefined)], [
       'Отрицательное падение соответствует повышению напряжения. AC использует линейное приближение для установившейся нагрузки.',
@@ -271,6 +278,6 @@ export const cableModules = [
       ...distribution.map(({ fraction }, index) => output(`Ток ветви ${index + 1}`, amps * fraction, 'А'))], [
       'DC распределяет ток обратно пропорционально сопротивлению полного пути. AC поддерживает равномерное распределение при подтверждённой эквивалентности.',
       `Документ: ${source}`, safetyNote,
-    ], amps <= max ? 'passed' : 'failed')
+    ], withinLimit(amps, max) ? 'passed' : 'failed')
   }),
 ]

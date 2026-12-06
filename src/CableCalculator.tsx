@@ -1,10 +1,15 @@
-import { useEffect, useState, type ReactNode } from 'react'
-import { Activity, ArrowRight, Cable, Check, ChevronDown, CircleAlert, Clipboard, Download, Gauge, Info, PlugZap, Printer, RotateCcw, Save, Share2, SlidersHorizontal, UtilityPole, Zap } from 'lucide-react'
-import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Activity, ArrowRight, Cable, Check, ChevronDown, ChevronUp, CircleAlert, Clipboard, Download, Gauge, Info, PlugZap, Printer, RotateCcw, Save, Share2, SlidersHorizontal, UtilityPole, Zap } from 'lucide-react'
 import { calculateCable, cableProfileContextKey, DEFAULT_CABLE_INPUT, evaluateSection, INSTALLATION_METHODS, STANDARD_SECTIONS, type CableInput } from './engineering'
+import { applyCatalogueCable, CATALOGUE_CABLES, CATALOGUE_DATA_VERSION, findCatalogueCable } from './engineering/catalogue'
 import { copyReport, createShareUrl, downloadCsv, downloadPdf, shareReport, type Report } from './reports'
 import { listHistory, saveHistory } from './storage/db'
 import { Field, format, localGet, localSet, NumberField } from './ui'
+
+const CableChart = lazy(() => import('./CableChart'))
+
+const residentialCatalogueId = 'kkz-vvg-p-lsltx-ac1'
+type SimpleScenario = 'general' | 'lighting' | 'socket'
 
 const voltages = [5, 12, 24, 36, 48, 110, 220, 230, 380, 400]
 const presets = [
@@ -33,6 +38,14 @@ function isObject(value: unknown): value is Record<string, unknown> {
 function initialCable(value: unknown): CableInput {
   if (!isObject(value)) return { ...DEFAULT_CABLE_INPUT }
   const input = { ...DEFAULT_CABLE_INPUT }
+  const catalogue = typeof value.catalogueId === 'string' ? findCatalogueCable(value.catalogueId) : undefined
+  if (catalogue) {
+    input.catalogueId = catalogue.id
+    input.catalogueConditionsConfirmed = value.catalogueConditionsConfirmed === true
+    if (value.residentialCircuit === 'lighting' || value.residentialCircuit === 'socket' || value.residentialCircuit === 'cooker') {
+      input.residentialCircuit = value.residentialCircuit
+    }
+  }
   for (const key of Object.keys(DEFAULT_CABLE_INPUT) as (keyof CableInput)[]) {
     const field = value[key]
     if (isObject(field) && field.invalidNumber === true && (typeof input[key] === 'number' || input[key] === null)) {
@@ -65,6 +78,35 @@ function initialCable(value: unknown): CableInput {
 
 function Segmented({ children, label }: { children: ReactNode; label: string }) {
   return <div className="segmented" role="group" aria-label={label}>{children}</div>
+}
+
+function goToSection(id: string) {
+  const section = document.getElementById(id)
+  section?.focus({ preventScroll: true })
+  section?.scrollIntoView({
+    behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+    block: 'start',
+  })
+}
+
+function DeferredChart(props: Parameters<typeof CableChart>[0]) {
+  const container = useRef<HTMLDivElement>(null)
+  const [visible, setVisible] = useState(false)
+  useEffect(() => {
+    const element = container.current
+    if (!element || typeof IntersectionObserver === 'undefined') return
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) {
+        setVisible(true)
+        observer.disconnect()
+      }
+    }, { rootMargin: '200px' })
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [])
+  return <div ref={container} className="chart" aria-hidden="true">
+    {(visible || typeof IntersectionObserver === 'undefined') && <Suspense fallback={null}><CableChart {...props} /></Suspense>}
+  </div>
 }
 
 function ProfileEditor({ input, onApply, onClear }: { input: CableInput; onApply: (value: CableInput['verifiedProfile']) => void; onClear: () => void }) {
@@ -118,14 +160,20 @@ function readDraft() {
   try { return JSON.parse(localGet('cable-draft') ?? 'null') as unknown } catch { return undefined }
 }
 
-export default function CableCalculator({ initialInput }: { initialInput?: unknown }) {
-  const [input, setInput] = useState(() => initialCable(initialInput ?? readDraft()))
+export default function CableCalculator({ initialInput, catalogueId }: { initialInput?: unknown; catalogueId?: string }) {
+  const [input, setInput] = useState(() => {
+    const restored = initialCable(initialInput ?? readDraft())
+    return catalogueId && restored.catalogueId !== catalogueId && initialInput === undefined
+      ? applyCatalogueCable(restored, catalogueId) : restored
+  })
+  const [scenario, setScenario] = useState<SimpleScenario>('general')
   const [profiles, setProfiles] = useState<CableInput[]>([])
   useEffect(() => {
     localSet('cable-draft', JSON.stringify(input, (_key, value: unknown) =>
       typeof value === 'number' && !Number.isFinite(value) ? { invalidNumber: true } : value))
   }, [input])
   const [professional, setProfessional] = useState(() => localGet('mode') === 'pro')
+  const guided = !professional && scenario !== 'general'
   const [notice, setNotice] = useState('')
   const [resetCount, setResetCount] = useState(0)
   const [preset, setPreset] = useState('')
@@ -134,10 +182,34 @@ export default function CableCalculator({ initialInput }: { initialInput?: unkno
     void listHistory().then(entries => setProfiles(entries.filter(entry => entry.calculatorId === 'cable').map(entry => initialCable(entry.input)))).catch(() => setProfiles([]))
   }
   const result = calculateCable(input)
-  const metrics = result.metrics
+  const catalogue = findCatalogueCable(input.catalogueId)
+  const activeCatalogue = catalogue && result.profileSource === catalogue.source ? catalogue : undefined
+  const guidedSection = guided && activeCatalogue?.id === residentialCatalogueId ? result.profileCandidateSection : null
+  const metrics = guided && guidedSection === null ? null : result.metrics
+  const guidedHint = input.installation !== 'open'
+    ? 'Для этого способа прокладки нет проверенного профиля в простом сценарии. Уточните, закреплён ли кабель открыто на стене, без трубы и теплоизоляции.'
+    : !input.catalogueConditionsConfirmed
+      ? 'Подтвердите условия прокладки, температуру и исполнение кабеля.'
+      : result.status === 'invalid'
+        ? 'Укажите положительную нагрузку и длину линии.'
+        : 'Ни одно сечение выбранного кабеля не прошло оценку тока и падения напряжения. Уточните нагрузку, длину и допустимое падение.'
+  const dataVersion = activeCatalogue ? CATALOGUE_DATA_VERSION : 'user-profile-v1'
   const set = <K extends keyof CableInput>(key: K, value: CableInput[K]) => setInput(previous => ({ ...previous, [key]: value }))
   const numeric = (key: typeof fields[number][0] | 'voltageV' | 'power' | 'currentA' | 'lengthM' | 'maxDropPct') => (value: number | null) => set(key, value ?? Number.NaN)
-  const toggleProfessional = (next: boolean) => { setProfessional(next); localSet('mode', next ? 'pro' : 'simple') }
+  const toggleProfessional = (next: boolean) => { if (next) setScenario('general'); setProfessional(next); localSet('mode', next ? 'pro' : 'simple') }
+  function selectScenario(next: SimpleScenario) {
+    if (next === scenario) return
+    setScenario(next)
+    if (next === 'general') {
+      setInput({ ...DEFAULT_CABLE_INPUT })
+      return
+    }
+    const base = applyCatalogueCable({ ...DEFAULT_CABLE_INPUT }, residentialCatalogueId)
+    setInput({
+      ...base, voltageV: 230, residentialCircuit: next, circuitUse: next === 'lighting' ? 'lighting' : 'fixed-power',
+      loadMode: next === 'lighting' ? 'power' : 'current', powerUnit: 'W', power: Number.NaN, currentA: Number.NaN, lengthM: Number.NaN,
+    })
+  }
   const report: Report = {
     title: 'Расчёт сечения кабеля',
     groups: [
@@ -146,15 +218,21 @@ export default function CableCalculator({ initialInput }: { initialInput?: unkno
         { label: 'Длина в одном направлении', value: format(input.lengthM, 'м') },
         { label: 'Кабель', value: input.cableType },
         { label: 'Прокладка', value: INSTALLATION_METHODS.find(method => method.value === input.installation)?.label ?? '—' },
-        { label: 'Паспортные данные', value: input.verifiedProfile?.source ?? 'Отсутствуют' },
+        { label: 'Источник данных профиля', value: result.profileSource ?? 'Отсутствует' },
+        ...(result.profileConditions ? [{ label: 'Условия профиля', value: result.profileConditions }] : []),
       ] },
       { title: 'Результаты', rows: [
         { label: 'Расчётный ток', value: format(result.designCurrentA, 'А') },
         { label: 'Предварительное сечение', value: format(result.recommendedSection, 'мм²') },
+        { label: 'Кандидат по доступным данным', value: format(guided ? guidedSection : result.profileCandidateSection, 'мм²') },
+        { label: 'Сечение по нагреву', value: format(result.thermalSection, 'мм²') },
+        { label: 'Сечение по отклонению', value: format(result.voltageSection, 'мм²') },
+        { label: 'Сечение по оценке приложения G', value: format(result.estimatedVoltageSection, 'мм²') },
+        { label: 'Нормативный минимум', value: format(result.normativeSection, 'мм²') },
         { label: 'Сечение в оценке', value: format(metrics?.sectionMm2, 'мм²') },
         { label: 'Падение напряжения', value: format(metrics?.voltageDropPct, '%') },
         { label: 'Потери мощности', value: format(metrics?.powerLossW, 'Вт') },
-        { label: 'Версии', value: `ЭлектроLab ${__APP_VERSION__} · паспортные данные пользователя` },
+        { label: 'Версии', value: `ЭлектроLab ${__APP_VERSION__} · ${dataVersion}` },
       ] },
       { title: 'Проверки', rows: result.checks.map(check => ({ label: check.label, value: check.detail })) },
     ],
@@ -163,13 +241,14 @@ export default function CableCalculator({ initialInput }: { initialInput?: unkno
   async function action(run: () => unknown, done: string) {
     try { await run(); setNotice(done) } catch { setNotice('Действие не выполнено. Проверьте разрешения браузера или повторите попытку.') }
   }
-  const displayedSections = metrics ? STANDARD_SECTIONS.slice(Math.max(0, STANDARD_SECTIONS.indexOf(metrics.sectionMm2 as typeof STANDARD_SECTIONS[number]) - 2),
-    STANDARD_SECTIONS.indexOf(metrics.sectionMm2 as typeof STANDARD_SECTIONS[number]) + 3) : []
+  const displayedSections = activeCatalogue ? activeCatalogue.entries.map(entry => entry.sectionMm2)
+    : metrics ? STANDARD_SECTIONS.slice(Math.max(0, STANDARD_SECTIONS.findIndex(section => section === metrics.sectionMm2) - 2),
+      STANDARD_SECTIONS.findIndex(section => section === metrics.sectionMm2) + 3) : []
   const comparable = metrics && chart === 'conditions' ? [input, ...profiles].flatMap(candidate => {
     if (cableProfileContextKey({ ...candidate, installation: input.installation }) !== cableProfileContextKey(input)) return []
     const value = evaluateSection(candidate, metrics.sectionMm2)?.ampacityA
     const label = INSTALLATION_METHODS.find(method => method.value === candidate.installation)?.label
-    return value != null && label && candidate.verifiedProfile ? [{ x: label, y: value }] : []
+    return value != null && label ? [{ x: label, y: value }] : []
   }) : []
   const conditions = [...new Map(comparable.map(point => [point.x, point])).values()]
   const chartData = chart === 'conditions' ? conditions.length >= 2 ? conditions : [] : metrics ? chart === 'drop'
@@ -183,6 +262,7 @@ export default function CableCalculator({ initialInput }: { initialInput?: unkno
     }) : []
   const checksLabels = { passed: 'Выполнена', failed: 'Не пройдена', pending: 'Недостаточно данных' }
   const valid = result.status !== 'invalid'
+  const incompleteChecks = result.checks.filter(check => check.id !== 'short-circuit' && check.status !== 'passed')
 
   return <>
     <article className="print-report"><h1>{report.title}</h1>{report.groups.map(group => <section key={group.title}><h2>{group.title}</h2><table className="chart-table"><tbody>{group.rows.map(row => <tr key={row.label}><th scope="row">{row.label}</th><td>{row.value}</td></tr>)}</tbody></table></section>)}{report.notes?.map((note, index) => <p key={index}>{note}</p>)}</article>
@@ -195,10 +275,39 @@ export default function CableCalculator({ initialInput }: { initialInput?: unkno
       </Segmented>
     </div>
     <div className="calculator-grid">
-      <section className="panel parameters" aria-labelledby="parameters-heading" key={resetCount}>
+      <section className="panel parameters cable-section" id="cable-parameters" tabIndex={-1} aria-labelledby="parameters-heading" key={resetCount}>
         <div className="panel-heading"><span className="leading-icon"><SlidersHorizontal size={18}/></span><div><h2 id="parameters-heading">Параметры линии</h2><p>Введите данные нагрузки и кабеля</p></div>
-          <button className="icon-button" title="Сбросить параметры" aria-label="Сбросить параметры" onClick={() => { setInput({ ...DEFAULT_CABLE_INPUT }); setPreset(''); setResetCount(resetCount + 1); setNotice('Параметры сброшены.') }}><RotateCcw size={17} /></button></div>
+          <button className="icon-button" title="Сбросить параметры" aria-label="Сбросить параметры" onClick={() => { setInput({ ...DEFAULT_CABLE_INPUT }); setScenario('general'); setPreset(''); setResetCount(resetCount + 1); setNotice('Параметры сброшены.') }}><RotateCcw size={17} /></button></div>
         <div className="control-stack">
+          {!professional && <div className="field"><span>Сценарий в жилом здании</span><Segmented label="Сценарий">
+            {([['general', 'Общий расчёт'], ['lighting', 'Освещение'], ['socket', 'Розетки']] as const).map(([id, label]) =>
+              <button key={id} aria-pressed={scenario === id} onClick={() => selectScenario(id)}>{label}</button>)}
+          </Segmented></div>}
+          {guided ? <>
+            <p className="small muted">Однофазная линия 230 В, 50 Гц. Оценка для нагрузки с cos φ = 1, без учёта гармоник.</p>
+            <Segmented label="Способ ввода нагрузки">
+              <button aria-pressed={input.loadMode === 'power'} onClick={() => set('loadMode', 'power')}>По мощности</button>
+              <button aria-pressed={input.loadMode === 'current'} onClick={() => set('loadMode', 'current')}>По току</button>
+            </Segmented>
+            {input.loadMode === 'power'
+              ? <NumberField label="Суммарная мощность" unit="Вт" hint="Мощность одновременно работающих приборов." value={input.power} onChange={numeric('power')} />
+              : <NumberField label="Расчётный ток линии" unit="А" hint="Максимальный ток, ожидаемый при одновременной работе приборов." value={input.currentA} onChange={numeric('currentA')} />}
+            <div className="two-fields">
+              <NumberField label="Длина трассы" unit="м" hint="От щита до нагрузки в одном направлении." value={input.lengthM} onChange={numeric('lengthM')} />
+              <NumberField label="Предел падения" unit="%" hint="Порог оценки для этой линии, исходно 3%." value={input.maxDropPct} onChange={numeric('maxDropPct')} />
+            </div>
+            <Field label="Способ прокладки"><select value={input.installation} onChange={event => {
+              const installation = event.target.value as CableInput['installation']
+              setInput(previous => ({ ...previous, installation, catalogueConditionsConfirmed: false }))
+            }}>
+              {INSTALLATION_METHODS.map(method => <option key={method.value} value={method.value}>{method.value === 'open' ? 'Открыто на стене' : method.label}</option>)}
+            </select></Field>
+            {input.installation === 'open' && <div className="catalogue-conditions">
+              <p className="small">Расчёт для {catalogue?.name}, один кабель на поверхности стены. Воздух не теплее 30 °C, рядом нет других кабелей, трубы или теплоизоляции.</p>
+              <label className="catalogue-confirm small"><input type="checkbox" checked={input.catalogueConditionsConfirmed === true}
+                onChange={event => set('catalogueConditionsConfirmed', event.target.checked)} /> Эти условия подходят моей линии</label>
+            </div>}
+          </> : <>
           <div className="field"><span>Тип сети</span><Segmented label="Тип сети">
             {([['dc', 'Постоянный ток'], ['ac1', '1 фаза'], ['ac3', '3 фазы']] as const).map(([id, label]) => <button key={id} aria-pressed={input.supply === id} onClick={() => setInput({
               ...input, supply: id, voltageV: id === 'dc' ? 24 : id === 'ac1' ? 230 : 400, cores: id === 'ac3' ? 5 : 3, loadedCores: id === 'ac3' ? 3 : 2,
@@ -239,10 +348,33 @@ export default function CableCalculator({ initialInput }: { initialInput?: unkno
           <Field label="Способ прокладки" hint="Уточните конструкцию и геометрию в паспортных условиях."><select value={input.installation} onChange={event => set('installation', event.target.value as CableInput['installation'])}>
             {INSTALLATION_METHODS.map(method => <option key={method.value} value={method.value}>{method.label}</option>)}
           </select></Field>
-          {!professional && <div className="inline-hint"><Info size={16} /><span>{input.cableType} · {input.cores} жил, {input.loadedCores} нагружены · жила {format(input.conductorTempC, '°C')} · среда {format(input.ambientTempC, '°C')} · {input.supply !== 'dc' && `cos φ ${format(input.powerFactor)} · `}запас ×{format(input.reserveFactor)} · одновременность {format(input.simultaneity)} · кабелей в группе {input.groupCount}. <button className="link-button" onClick={() => toggleProfessional(true)}>Все параметры</button></span></div>}
+          <Field label="Исполнение из справочника">
+            <select value={catalogue?.id ?? ''} onChange={event => {
+              const id = event.target.value
+              setInput(previous => applyCatalogueCable(previous, id))
+            }}>
+              <option value="">Ручной выбор параметров</option>
+              {CATALOGUE_CABLES.map(cable => <option value={cable.id} key={cable.id}>{cable.name}</option>)}
+            </select>
+          </Field>
+          {catalogue && <div className="catalogue-conditions">
+            <p className="small">{catalogue.conditions}</p>
+            <label className="catalogue-confirm small"><input type="checkbox" checked={input.catalogueConditionsConfirmed === true}
+              onChange={event => set('catalogueConditionsConfirmed', event.target.checked)} /> Условия моей трассы совпадают</label>
+            {catalogue.usesGostWiringStandard && catalogue.material === 'copper' && catalogue.supply !== 'dc' && <Field label="Тип сети жилого здания">
+              <select value={input.residentialCircuit ?? 'general'} onChange={event => set('residentialCircuit', event.target.value as CableInput['residentialCircuit'])}>
+                <option value="general">Общий базовый минимум</option>
+                <option value="lighting">Групповая линия освещения</option>
+                <option value="socket">Розеточная групповая линия</option>
+                {input.supply === 'ac1' && <option value="cooker">Отдельная линия однофазной электроплиты</option>}
+              </select>
+            </Field>}
+            <p className="small muted"><a href={catalogue.url} target="_blank" rel="noreferrer">Документ по исполнению</a>{catalogue.usesGostWiringStandard && <> · <a href="https://protect.gost.ru/gost/details/9ad936e3-1370-4745-a211-ad1c7737bb68" target="_blank" rel="noreferrer">ГОСТ по прокладке</a></>}</p>
+          </div>}
+          {!professional && <div className="inline-hint"><Info size={16} /><span>{input.cableType} · {input.loadedCores} нагруженных жил · среда {format(input.ambientTempC, '°C')}{input.supply !== 'dc' && ` · cos φ ${format(input.powerFactor)}`}. <button className="link-button" onClick={() => toggleProfessional(true)}>Все параметры</button></span></div>}
           {professional && <>
             <div className="two-fields">
-              <Field label="Марка кабеля"><select value={input.cableType} onChange={event => set('cableType', event.target.value)}>{cableTypes.map(type => <option key={type}>{type}</option>)}</select></Field>
+              <Field label="Марка кабеля"><select value={input.cableType} onChange={event => set('cableType', event.target.value)}>{[...new Set([input.cableType, ...cableTypes])].map(type => <option key={type}>{type}</option>)}</select></Field>
               <Field label="Изоляция"><select value={input.insulation} onChange={event => set('insulation', event.target.value as CableInput['insulation'])}>
                 <option value="pvc">ПВХ</option><option value="xlpe">СПЭ</option><option value="rubber">Резина</option><option value="other">Другая</option></select></Field>
               {input.loadMode === 'power' && <Field label="Вид активной мощности"><select value={input.powerKind} onChange={event => set('powerKind', event.target.value as CableInput['powerKind'])}><option value="input">Потребляемая</option><option value="output">Полезная выходная</option></select></Field>}
@@ -263,17 +395,31 @@ export default function CableCalculator({ initialInput }: { initialInput?: unkno
           </>}
           <Field label="Сечение для оценки" hint="Используется для расчёта параметров линии, пока паспортные данные не заданы."><select value={input.trialSectionMm2} onChange={event => set('trialSectionMm2', Number(event.target.value))}>{STANDARD_SECTIONS.map(section => <option key={section} value={section}>{format(section, 'мм²')}</option>)}</select></Field>
           <ProfileEditor input={input} onApply={value => set('verifiedProfile', value)} onClear={() => set('verifiedProfile', null)} />
+          </>}
         </div>
       </section>
 
       <div className="results-stack">
-        <section className="panel result-panel" aria-live="polite">
-          <div className="panel-heading"><span className="leading-icon"><Activity size={18}/></span><div><h2>Результаты расчёта</h2><p>Обновляются при изменении параметров</p></div></div>
+        <section className="panel result-panel cable-section" id="cable-result" tabIndex={-1} aria-labelledby="cable-result-title" aria-live="polite">
+          <div className="panel-heading"><span className="leading-icon"><Activity size={18}/></span><div><h2 id="cable-result-title">Результаты расчёта</h2><p>Обновляются при изменении параметров</p></div></div>
           <div className="hero-result">
-            <div><div className="hero-label">{result.recommendedSection !== null ? 'Предварительное сечение' : 'Рекомендуемое сечение'}</div><strong data-testid="recommended-section">{format(result.recommendedSection)}</strong> <span className="hero-unit">мм²</span></div>
-            <div className="hero-side"><span className="status-pill"><CircleAlert size={14} />{result.status === 'preliminary' ? 'Предварительный расчёт' : result.status === 'invalid' ? 'Проверьте ввод' : result.status === 'no-fit' ? 'Сечение не найдено' : 'Частичный расчёт'}</span>
-            <p>{result.limitingFactors.length ? result.limitingFactors.join(', ') : metrics?.sectionMm2 ? `Оценка параметров для ${format(metrics.sectionMm2, 'мм²')}` : 'Укажите данные кабеля и трассы'}</p></div>
+            <div><div className="hero-label">{guided || result.recommendedSection !== null ? 'Предварительное сечение' : 'Рекомендуемое сечение'}</div><strong data-testid="recommended-section">{format(guided ? guidedSection : result.recommendedSection)}</strong> <span className="hero-unit">мм²</span></div>
+            <div className="hero-side"><span className="status-pill"><CircleAlert size={14} />{guidedSection !== null || result.status === 'preliminary' ? 'Предварительный расчёт' : result.status === 'invalid' ? 'Проверьте ввод' : result.status === 'no-fit' ? 'Сечение не найдено' : 'Частичный расчёт'}</span>
+            <p>{guided ? guidedSection !== null ? 'По нагреву, минимуму и оценке падения напряжения' : 'Сечение не подобрано' : result.limitingFactors.length ? result.limitingFactors.join(', ') : result.profileCandidateSection !== null
+              ? `Кандидат по доступным данным — ${format(result.profileCandidateSection, 'мм²')}`
+              : metrics?.sectionMm2 ? `Оценка параметров для ${format(metrics.sectionMm2, 'мм²')}` : 'Укажите данные кабеля и трассы'}</p></div>
           </div>
+          {guided && (guidedSection === null ? <p className="guided-hint small" role="status">{guidedHint}</p> :
+            <div className="guided-hint small">
+              <p><strong>Источник:</strong> <a className="link-button" href={activeCatalogue?.url} target="_blank" rel="noreferrer">Сортамент ККЗ</a>. {result.profileSource} Минимум: {result.minimumSource}.</p>
+              <p><strong>Допущения:</strong> 230 В, 50 Гц, cos φ = 1, один кабель на стене, воздух до 30 °C. Падение напряжения оценено по приложению G ГОСТ Р 50571.5.52-2011.</p>
+              <p><strong>Ещё нужны проверки:</strong> параметры кабеля на переменном токе, защита от перегрузки, КЗ и автоматическое отключение. Для решения о монтаже нужна независимая инженерная проверка.</p>
+            </div>)}
+          {result.profileSource && <dl className="result-list selection-minima">
+            <div><dt>По нагреву</dt><dd>{format(result.thermalSection, 'мм²')}</dd></div>
+            <div><dt>{result.voltageSection === null && result.estimatedVoltageSection !== null ? 'По падению, оценка' : 'По падению'}</dt><dd>{format(result.voltageSection ?? result.estimatedVoltageSection, 'мм²')}</dd></div>
+            <div><dt>Нормативный минимум</dt><dd>{format(result.normativeSection, 'мм²')}</dd></div>
+          </dl>}
           <div className="metric-grid">
             {[
               ['Расчётный ток', format(result.designCurrentA, 'А'), Zap],
@@ -286,16 +432,21 @@ export default function CableCalculator({ initialInput }: { initialInput?: unkno
             })}
           </div>
           {result.errors.length > 0 && <div className="warning-block error-block" role="alert"><CircleAlert size={18}/><div><strong>Проверьте параметры</strong><ul>{result.errors.map(error => <li key={error}>{error}</li>)}</ul></div></div>}
-          {valid && <div className="warning-block"><CircleAlert size={18}/><div><strong>Предварительная инженерная оценка</strong><p>{result.recommendedSection === null && 'Для выбора сечения нужны применимые паспортные данные. '}Проверка КЗ не выполнена. Для проектирования требуется независимая проверка.</p></div></div>}
+          {valid && <div className="warning-block"><CircleAlert size={18}/><div><strong>Предварительная инженерная оценка</strong><p>Проверка КЗ не выполнена. Для проектирования требуется независимая проверка.</p>
+            {!guided && result.recommendedSection === null && incompleteChecks.length > 0 &&
+              <ul>{incompleteChecks.map(check => <li key={check.id}>{check.detail}</li>)}</ul>}
+          </div></div>}
           <details className="result-details" open={professional}><summary><span>Подробности и проверки</span><ChevronDown size={16}/></summary>
             <dl className="result-list">{[
               ['Ток нагрузки без запаса', format(result.loadCurrentA, 'А')], ['Сечение по нагреву', format(result.thermalSection, 'мм²')],
               ['Сечение по падению', format(result.voltageSection, 'мм²')], ['Нормативный минимум', format(result.normativeSection, 'мм²')],
+              ['Оценка сечения по приложению G', format(result.estimatedVoltageSection, 'мм²')],
               ['Падение напряжения', format(metrics?.voltageDropV, 'В')], ['Напряжение на нагрузке', format(metrics?.endVoltageV, 'В')],
               ['Сопротивление одной жилы', format(metrics?.conductorResistanceOhm, 'Ом')], ['Загрузка кабеля', format(metrics?.utilizationPct, '%')],
               ['Макс. длина по падению', format(metrics?.maxLengthM, 'м')], ['Номинал по проверке перегрузки', format(result.breaker?.nominalA, 'А')],
             ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
             {result.checks.map(check => <div className="check-result" data-status={check.status} key={check.id}><strong>{check.label} · {checksLabels[check.status] ?? check.status}</strong><p>{check.detail}</p></div>)}
+            {result.profileSource && <p className="small muted">{result.profileSource} {result.profileConditions}</p>}
             {result.warnings.length > 0 && <ul className="small muted">{result.warnings.map(warning => <li key={warning}>{warning}</li>)}</ul>}
           </details>
         </section>
@@ -328,11 +479,8 @@ export default function CableCalculator({ initialInput }: { initialInput?: unkno
             {([['drop', 'Падение по длине'], ['loss', 'Потери'], ['sections', 'Сечения'], ['conditions', 'Прокладка']] as const).map(([id, label]) => <button key={id} aria-pressed={chart === id} onClick={() => { setChart(id); if (id === 'conditions') loadSavedProfiles() }}>{label}</button>)}
           </Segmented>
           {chartData.some(point => point.y !== null) ? <>
-            <div className="chart" aria-hidden="true"><ResponsiveContainer width="100%" height="100%"><LineChart data={chartData} margin={{ top: 10, right: 12, bottom: 5, left: 0 }}>
-              <CartesianGrid stroke="var(--border)" strokeDasharray="3 5" /><XAxis dataKey="x" tick={{ fill: 'var(--muted)' }} /><YAxis width={47} tickFormatter={value => format(value)} tick={{ fill: 'var(--muted)' }} />
-              <Tooltip contentStyle={{ background: 'var(--surface)', borderColor: 'var(--border)' }} formatter={(value: unknown) => format(typeof value === 'number' ? value : null, chart === 'conditions' ? 'А' : chart === 'loss' ? 'Вт' : '%')} />
-              <Line type="linear" dataKey="y" name={chart === 'conditions' ? 'Допустимый ток' : chart === 'loss' ? 'Потери' : 'Падение'} stroke="var(--chart-accent)" strokeWidth={2} dot={{ r: 3 }} isAnimationActive={false} />
-            </LineChart></ResponsiveContainer></div>
+            <DeferredChart data={chartData} unit={chart === 'conditions' ? 'А' : chart === 'loss' ? 'Вт' : '%'}
+              label={chart === 'conditions' ? 'Допустимый ток' : chart === 'loss' ? 'Потери' : 'Падение'} />
             <details className="result-details"><summary>Значения графика</summary><table className="chart-table"><thead><tr><th>{chart === 'conditions' ? 'Способ прокладки' : chart === 'drop' ? 'Длина, м' : 'Сечение, мм²'}</th><th>{chart === 'conditions' ? 'Допустимый ток, А' : chart === 'loss' ? 'Потери, Вт' : 'Падение, %'}</th></tr></thead><tbody>{chartData.map((point, index) => <tr key={index}><td>{point.x}</td><td>{format(point.y)}</td></tr>)}</tbody></table></details>
           </> : <p className="chart-empty">{chart === 'conditions' ? 'Сохраните в истории варианты того же кабеля с паспортными токами для двух или более способов прокладки.' : 'График появится, когда будут доступны расчётные параметры линии.'}</p>}
         </section>
@@ -340,7 +488,7 @@ export default function CableCalculator({ initialInput }: { initialInput?: unkno
         <section className="panel actions-panel">
           <h2>Отчёт и сохранение</h2>
           <div className="action-row">
-            <button className="button primary" disabled={!valid} onClick={() => action(() => saveHistory({ calculatorId: 'cable', title: 'Подбор сечения кабеля', input, snapshot: { version: __APP_VERSION__, dataVersion: 'user-profile-v1', result }, summary: result.recommendedSection ? format(result.recommendedSection, 'мм²') : `Оценка · ${format(result.designCurrentA, 'А')}` }), 'Расчёт сохранён в истории.')}><Save size={16}/> Сохранить</button>
+            <button className="button primary" disabled={!valid} onClick={() => action(() => saveHistory({ calculatorId: 'cable', title: 'Подбор сечения кабеля', input, snapshot: { version: __APP_VERSION__, dataVersion, result }, summary: result.recommendedSection ? format(result.recommendedSection, 'мм²') : `Оценка · ${format(result.designCurrentA, 'А')}` }), 'Расчёт сохранён в истории.')}><Save size={16}/> Сохранить</button>
             <button className="button" disabled={!valid} onClick={() => action(() => copyReport(report), 'Отчёт скопирован.')}><Clipboard size={16}/> Копировать</button>
             <button className="button" disabled={!valid} onClick={async () => {
               try {
@@ -356,6 +504,10 @@ export default function CableCalculator({ initialInput }: { initialInput?: unkno
         </section>
       </div>
     </div>
+    <nav className="cable-mobile-jump" aria-label="Разделы расчёта">
+      <button className="button" onClick={() => goToSection('cable-parameters')}><ChevronUp size={16}/> Параметры</button>
+      <button className="button primary" onClick={() => goToSection('cable-result')}><ChevronDown size={16}/> Результаты</button>
+    </nav>
   </>
 }
 

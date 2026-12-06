@@ -38,7 +38,7 @@ const examples: Example[] = [
   { id: 'copper-aluminium', input: { ...resistanceLine, copper: '2', aluminium: '3' }, expected: 0.4 },
   // The 0.1 Ω branch carries two thirds. Its 10 A limit sets total current to 15 A.
   { id: 'parallel-cables', input: { supply: 'dc', current: '12', branches: '0,1;10\n0,2;10', source: exampleSource }, expected: 15, status: 'passed' },
-  { id: 'breaker', input: { ...protection, candidates: '10;14,5\n16;23,2\n20;30' }, expected: 16, status: 'passed' },
+  { id: 'breaker', input: { ...protection, candidates: '10;14,5;6\n16;23,2;6\n20;30;6', faultMax: '4' }, expected: 16, status: 'passed' },
   { id: 'rcd-rating', input: { ...protection, manufacturer: '16', coordination: 'verified' }, expected: 16, status: 'passed' },
   { id: 'rcbo', input: { ...protection, residual: '30', maxResidual: '30', shape: 'verified' }, expected: 'Выполнена', status: 'passed' },
   { id: 'fault-current', input: { u: '230', z: '0,46', correction: '1', source: exampleSource }, expected: 500 },

@@ -25,6 +25,9 @@ export interface ProtectionInput {
 }
 
 export interface CableInput {
+  catalogueId?: string
+  catalogueConditionsConfirmed?: boolean
+  residentialCircuit?: 'general' | 'lighting' | 'socket' | 'cooker'
   supply: Supply
   voltageV: number
   loadMode: 'power' | 'current'
@@ -87,8 +90,13 @@ export interface CableResult {
   designCurrentA: number | null
   thermalSection: number | null
   voltageSection: number | null
+  estimatedVoltageSection: number | null
   normativeSection: number | null
   recommendedSection: number | null
+  profileCandidateSection: number | null
+  profileSource: string | null
+  profileConditions: string | null
+  minimumSource: string | null
   candidateSection: number | null
   metrics: SectionMetrics | null
   breaker: { nominalA: number; detail: string } | null

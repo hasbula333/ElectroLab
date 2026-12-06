@@ -1,0 +1,17 @@
+.led-plan, .led-supply, .led-fields { display: grid; gap: 12px; min-width: 0; }
+.led-plan { margin-bottom: 20px; }
+.led-plan > button { justify-self: start; }
+.led-title { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.led-fields { border: 1px solid var(--border); border-radius: 8px; padding: 10px; }
+.led-fields legend { padding-inline: 5px; font-weight: 650; }
+.led-confirm { align-items: baseline; line-height: 1.4; }
+.led-big { color: var(--chart-accent); font-size: clamp(24px, 4vw, 36px); }
+.led-diagram { display: flex; align-items: center; gap: 6px; justify-content: space-between; padding-top: 8px; }
+.led-diagram > span { display: grid; justify-items: center; text-align: center; font-size: .75rem; min-width: 0; overflow-wrap: anywhere; }
+.led-diagram small { font-size: .7rem; color: var(--muted); }
+.led-diagram svg { color: var(--chart-accent); }
+.led-details > :not(summary) { margin-top: 8px; }
+@media (max-width: 480px) {
+  .led-diagram { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; }
+  .led-diagram > svg { transform: rotate(90deg); }
+}
