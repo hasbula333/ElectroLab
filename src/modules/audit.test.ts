@@ -34,7 +34,7 @@ const controls: Control[] = [
   { id: 'diameter-area', input: { diameter: '1,2', strands: '7' }, readings: [[7.916813487046278, 'мм²']] },
   { id: 'copper-aluminium', input: { supply: 'ac3', current: '10', length: '100', copper: '4', aluminium: '6' }, readings: [[0.4, 'Ом'], [0.6, 'Ом'], [120, 'Вт'], [180, 'Вт'], [1.5]] },
   { id: 'parallel-cables', input: { source, supply: 'ac3', current: '36', equal: 'checked', branches: '0,1;12\n0,1;15\n0,1;20' }, readings: [[36, 'А'], [12, 'А'], [12, 'А'], [12, 'А']], status: 'passed' },
-  { id: 'breaker', input: { ...coordination, candidates: '14;20,3\n16;20,3' }, readings: [[14, 'А'], [20.3, 'А']], status: 'passed' },
+  { id: 'breaker', input: { ...coordination, candidates: '14;20,3;4\n16;20,3;6', faultMax: '4' }, readings: [[14, 'А'], [20.3, 'А']], status: 'passed' },
   { id: 'rcd-rating', input: { source, ib: '20', manufacturer: '16', nominal: '16', coordination: 'verified' }, readings: [[20, 'А'], ['Номинал недостаточен']], status: 'failed' },
   { id: 'rcbo', input: { ...coordination, residual: '100', maxResidual: '30', shape: 'verified' }, readings: [['Выполнена'], ['Превышен']], status: 'failed' },
   { id: 'fault-current', input: { source, kind: 'three', u: '400', z: '0,2', correction: '1,1' }, readings: [[1270.1705922171766, 'А']] },
@@ -42,7 +42,7 @@ const controls: Control[] = [
   { id: 'fault-loop', input: { source, u: '120', correction: '0,9', segments: 'Источник;0,1;0,3\nУчасток;0,2;-0,3' }, readings: [[0.3, 'Ом'], [360, 'А']] },
   { id: 'protective-conductor', input: { ...thermal, minimum: '4', available: '10\n4\n6' }, readings: [[6, 'мм²'], [5, 'мм²'], [4, 'мм²']], status: 'passed' },
   // 50 mA at 1 kΩ gives 50 V. Both input bounds are reached.
-  { id: 'automatic-disconnection', input: { source, earthing: 'tt', ra: '1000', residual: '50', touch: '50', time: '0,2', requiredTime: '0,2' }, readings: [[50, 'В'], ['Выполнена']], status: 'passed' },
+  { id: 'automatic-disconnection', input: { source, earthing: 'tt', ra: '1000', residual: '50', touch: '50', faultMin: '0,5', time: '0,2', requiredTime: '0,2' }, readings: [[50, 'В'], ['Выполнена']], status: 'passed' },
   { id: 'motor-current', input: { supply: 'ac3', voltage: '400', power: '3,6', pf: '0,8', efficiency: '90' }, readings: [[7.216878364870323, 'А']] },
   { id: 'motor-start', input: { current: '2,5', multiple: '4,4' }, readings: [[11, 'А']] },
   { id: 'motor-power', input: { voltage: '400', current: '10', pf: '0,8', efficiency: '90' }, readings: [[4.988306325798367, 'кВт'], [5.542562584220407, 'кВт']] },
@@ -129,5 +129,21 @@ describe('Аудит дополнительных калькуляторов', (
     const actual = calculate('unit-converter', { amount: '1,23456789', from: 'V', to: 'V' })
     expect(actual.values[0]?.value).toBe(1.23456789)
     expect(format(1.23456789)).toBe('1,23457')
+  })
+})
+
+describe('Недостающие проверки устройств защиты', () => {
+  it('требует отключающую способность для известного максимального КЗ', () => {
+    const required = { ...coordination, faultMax: '5' }
+    expect(calculate('breaker', { ...required, candidates: '14;20,3' }).status).toBe('incomplete')
+    expect(calculate('breaker', { ...required, candidates: '14;20,3;4' }).status).toBe('failed')
+    expect(calculate('breaker', { ...required, candidates: '14;20,3;4\n14;20,3;6' }).status).toBe('passed')
+  })
+
+  it('оставляет TT непроверенной при неизвестном минимальном токе и отклоняет ток ниже IΔn', () => {
+    const values = { source, earthing: 'tt', ra: '1000', residual: '50', touch: '50', time: '0,2', requiredTime: '0,2' }
+    expect(calculate('automatic-disconnection', values).status).toBe('incomplete')
+    expect(calculate('automatic-disconnection', { ...values, faultMin: '0,04' }).status).toBe('failed')
+    expect(calculate('automatic-disconnection', { ...values, faultMin: '0,05' }).status).toBe('passed')
   })
 })

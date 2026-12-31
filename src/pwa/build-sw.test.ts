@@ -22,12 +22,14 @@ it('создаёт воспроизводимый список офлайн-фа
 
     const initial = await generate()
     expect(initial).toContain('"assets/%D0%B4%D0%B0%D0%BD%D0%BD%D1%8B%D0%B5%20%2B%201.js","index.html"')
+    expect(initial).toContain('const INTEGRITY = ["sha256-8u1lDxXyJPoINtJvq7gfDiGeHjUV1BZABABzsiL/y/0="')
     expect(initial).not.toContain('debug.js.map')
     expect(await generate()).toBe(initial)
 
     await writeFile(join(dist, 'assets', 'данные + 1.js'), 'export default 2')
     const updated = await generate()
     expect(updated).not.toBe(initial)
+    expect(updated).not.toContain('sha256-8u1lDxXyJPoINtJvq7gfDiGeHjUV1BZABABzsiL/y/0=')
     expect(updated).toContain(initial.split('\n')[0])
   } finally {
     await rm(dist, { recursive: true, force: true })

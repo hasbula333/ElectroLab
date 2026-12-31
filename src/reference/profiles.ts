@@ -91,7 +91,7 @@ export const verifiedCableProfiles = {
         sections: '3 жилы по 1,5, 2,5, 4 или 6 мм² в расчётном наборе',
       }),
       supplementarySource: { ...kkzLsltxSizes, title: 'Сортамент ВВГп ККЗ от 20.12.2024, лист PDF 1' },
-      calculationProfileId: 'kkz-vvg-p-dc',
+      calculationProfiles: [{ id: 'kkz-vvg-p-dc' }],
     },
   ],
   vvgng: [
@@ -156,7 +156,10 @@ export const verifiedCableProfiles = {
         installation: 'Стационарные линии в пределах указаний изготовителя',
       }),
       supplementarySource: kkzLsltxSizes,
-      calculationProfileId: 'kkz-vvg-p-lsltx-ac1',
+      calculationProfiles: [
+        { id: 'kkz-vvg-p-lsltx-ac1', label: 'Рассчитать открытую прокладку' },
+        { id: 'kkz-vvg-p-lsltx-ac1-b2', label: 'Рассчитать прокладку в трубе на стене (B2)' },
+      ],
     },
     {
       ...catalogProfile('ВВГнг(А)-LSLTx, 5 жил', 3, 'ВВГнг(А)-LSLTx и ВВГ-Пнг(А)-LSLTx', {
@@ -165,7 +168,10 @@ export const verifiedCableProfiles = {
         installation: 'Стационарные линии в пределах указаний изготовителя',
       }),
       supplementarySource: kkzLsltxSizes,
-      calculationProfileId: 'kkz-vvg-lsltx-ac3',
+      calculationProfiles: [
+        { id: 'kkz-vvg-lsltx-ac3', label: 'Рассчитать открытую прокладку' },
+        { id: 'kkz-vvg-lsltx-ac3-b2', label: 'Рассчитать прокладку в трубе на стене (B2)' },
+      ],
     },
   ],
   nym: [
@@ -260,7 +266,10 @@ export const verifiedCableProfiles = {
         title: 'Сортамент ККЗ от 24.06.2024, лист PDF 1',
         url: 'https://kcab.ru/wp-content/uploads/2024/06/Прайс-лист-от-24-июня-2024-г.pdf#page=1',
       },
-      calculationProfileId: 'kkz-avvg-ls-ac3',
+      calculationProfiles: [
+        { id: 'kkz-avvg-ls-ac3', label: 'Рассчитать открытую прокладку' },
+        { id: 'kkz-avvg-ls-ac3-b2', label: 'Рассчитать прокладку в трубе на стене (B2)' },
+      ],
     },
     {
       ...sevcableVvgng,
@@ -319,7 +328,7 @@ export const verifiedCableProfiles = {
         title: 'Токовая нагрузка, лист PDF 20',
         url: 'https://de.prysmian.com/sites/de.prysmian.com/files/media/documents/PGDE_SOLARCABLES_DE_28pgA4_v9_lowres.pdf#page=20',
       },
-      calculationProfileId: 'prysmian-tecsun-pv-pair',
+      calculationProfiles: [{ id: 'prysmian-tecsun-pv-pair' }],
       properties: {
         conductor: 'Лужёная медь, многопроволочная, класс 5',
         insulation: 'Сшитая безгалогенная композиция',

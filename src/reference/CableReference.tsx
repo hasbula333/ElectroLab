@@ -90,10 +90,14 @@ export default function CableReference() {
                       </a>
                     )}
                   </div>
-                  {profile.calculationProfileId && (
-                    <a className="cable-reference__calculator" href={`#/cable?catalogue=${profile.calculationProfileId}`}>
-                      Выбрать в калькуляторе
-                    </a>
+                  {profile.calculationProfiles && (
+                    <div className="cable-reference__calculator-links">
+                      {profile.calculationProfiles.map(({ id, label }) => (
+                        <a key={id} className="cable-reference__calculator" href={`#/cable?catalogue=${id}`}>
+                          {label ?? 'Выбрать в калькуляторе'}
+                        </a>
+                      ))}
+                    </div>
                   )}
                 </section>
               ))}

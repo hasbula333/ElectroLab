@@ -17,9 +17,9 @@ The current form uses a primary/core maintainer choice and has no separate free-
 
 ## Project description
 
-ElectroLab is an early-stage public electrical engineering toolkit that makes preliminary electrical calculations and their assumptions accessible in Russian. It combines a cable-sizing calculator, 47 supplementary calculators, a source-linked cable reference library, a local project workspace, and reproducible PDF and CSV reports.
+ElectroLab is an early-stage public electrical engineering toolkit that makes preliminary electrical calculations and their assumptions accessible in Russian. It combines a cable-sizing calculator, 47 supplementary calculators, a source-linked cable reference library, a local project workspace with building templates and preliminary DIN rail layout, and reproducible PDF and CSV reports.
 
-Its browser-based design allows users to perform calculations locally and work offline after initial caching. The TypeScript calculation core separates formulas from the interface and returns partial results when essential inputs or applicable normative data are missing. The project documents its formulas, source editions and limitations, validates numerical cases automatically, and clearly identifies outstanding protection checks and the need for independent engineering review.
+Its browser-based design allows users to perform calculations locally and work offline after initial caching. The 0.1.3 Beta TypeScript calculation core separates formulas from the interface and returns partial results when essential inputs or applicable normative data are missing. The project documents its formulas, source editions and limitations, validates numerical cases automatically, and clearly identifies outstanding protection checks and the need for independent engineering review.
 
 ## Maintainer role
 

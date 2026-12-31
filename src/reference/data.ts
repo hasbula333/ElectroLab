@@ -21,7 +21,7 @@ export type VerifiedCableProfile = Readonly<{
   locator: string
   url: string
   supplementarySource?: SourceGuide
-  calculationProfileId?: string
+  calculationProfiles?: readonly Readonly<{ id: string; label?: string }>[]
   properties: CableProperties
 }>
 

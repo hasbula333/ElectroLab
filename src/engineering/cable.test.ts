@@ -3,6 +3,7 @@ import {
   calculateCable, cableProfileContextKey, DEFAULT_CABLE_INPUT, evaluateSection,
   lineMetrics, STANDARD_SECTIONS, temperatureAdjustedResistance,
 } from './index'
+import { applyCatalogueCable } from './catalogue'
 import type { CableInput } from './index'
 
 const input = (changes: Partial<CableInput> = {}): CableInput => ({ ...DEFAULT_CABLE_INPUT, ...changes })
@@ -174,6 +175,68 @@ describe('Выбор сечения по явно заданному профи�
     expect(calculateCable(withSyntheticProfile({ installation: 'ground' })).recommendedSection).toBeNull()
   })
 
+  it('требует нового подтверждения нормативного минимума при смене назначения групповой линии', () => {
+    const lighting = withSyntheticProfile({ residentialCircuit: 'lighting' })
+    expect(calculateCable(lighting).normativeSection).toBe(2)
+    expect(calculateCable({ ...lighting, residentialCircuit: 'socket' }).normativeSection).toBeNull()
+    const defaultScenario = withSyntheticProfile()
+    expect(calculateCable({ ...defaultScenario, residentialCircuit: 'general' }).normativeSection).toBe(2)
+  })
+
+  it('проверяет поперечную составляющую встречной реактивности и первую границу отклонения', () => {
+    const values = withSyntheticProfile({
+      loadMode: 'current', currentA: 10, voltageV: 230, lengthM: 100, maxDropPct: 0.3,
+      powerFactorKind: 'leading', powerFactor: 0.8, reactanceOhmKm: 8,
+      conductorTempC: 20, ambientTempC: 20,
+    })
+    if (!values.verifiedProfile) throw new Error('В примере должен быть профиль')
+    const line: CableInput = {
+      ...values,
+      verifiedProfile: {
+        ...values.verifiedProfile,
+        entries: [{ sectionMm2: 2.5, ampacityA: 20, resistance20OhmKm: 6, acResistanceFactor: 1 }],
+      },
+    }
+    // R = 0.6 Ом, X = 0.8 Ом. Продольный вектор равен нулю,
+    // поперечный равен 20 В. Конец линии: √(230² − 20²).
+    const result = calculateCable(line)
+    expect(result).toMatchObject({ status: 'no-fit', recommendedSection: null, profileCandidateSection: null })
+    expect(result.metrics?.voltageDropV).toBeCloseTo(0.871215252208, 10)
+    expect(result.metrics?.maxLengthM).toBeCloseTo(89.01178292788, 8)
+    expect(calculateCable({ ...line, lengthM: 80 }).recommendedSection).toBe(2.5)
+    const infeasible = calculateCable({ ...line, lengthM: 2000 })
+    expect(infeasible.metrics?.endVoltageV).toBeNull()
+    expect(infeasible.recommendedSection).toBeNull()
+    expect(infeasible.warnings.some(warning => warning.includes('не может обеспечить'))).toBe(true)
+  })
+
+  it('использует линейное напряжение в фазорной модели трёхфазной цепи', () => {
+    const values = withSyntheticProfile({
+      supply: 'ac3', voltageV: 400, loadMode: 'current', currentA: 10, lengthM: 40,
+      cores: 4, loadedCores: 3, powerFactor: 1, reactanceOhmKm: 2.5,
+      conductorTempC: 20, ambientTempC: 20,
+    })
+    expect(evaluateSection(values, 4)?.voltageDropV).toBeCloseTo(3.467851632716, 10)
+  })
+
+  it('учитывает первую границу повышения напряжения при опережающей нагрузке', () => {
+    const values = withSyntheticProfile({
+      loadMode: 'current', currentA: 10, voltageV: 230, lengthM: 10, maxDropPct: 1,
+      powerFactorKind: 'leading', powerFactor: 0.8, reactanceOhmKm: 8,
+      conductorTempC: 20, ambientTempC: 20,
+    })
+    if (!values.verifiedProfile) throw new Error('В примере должен быть профиль')
+    const line: CableInput = {
+      ...values,
+      verifiedProfile: {
+        ...values.verifiedProfile,
+        entries: [{ sectionMm2: 2.5, ampacityA: 20, resistance20OhmKm: 2, acResistanceFactor: 1 }],
+      },
+    }
+    expect(calculateCable(line).metrics?.maxLengthM).toBeCloseTo(37.0127699857, 8)
+    expect(calculateCable({ ...line, lengthM: 37.0127699857 }).metrics?.voltageDropPct).toBeCloseTo(-1, 10)
+  })
+
   it('требует AC-данные для проверенного выбора и даёт расчёт для всего ряда пробных сечений', () => {
     const values = withSyntheticProfile()
     if (!values.verifiedProfile) throw new Error('В примере должен быть профиль')
@@ -198,5 +261,19 @@ describe('Выбор сечения по явно заданному профи�
     const i2TooHigh = { ...values, protection: { nominalA: 16, operatingCurrentA: 60, source: 'Синтетический пример' } }
     expect(calculateCable(i2TooHigh).breaker).toBeNull()
     expect(calculateCable(i2TooHigh).checks.find(check => check.id === 'overload')?.status).toBe('failed')
+  })
+
+  it('не выдаёт номинал автомата, когда оценка падения отвергла все сечения', () => {
+    const catalogue = applyCatalogueCable(input(), 'kkz-vvg-p-lsltx-ac1')
+    const result = calculateCable({
+      ...catalogue,
+      loadMode: 'current',
+      currentA: 10,
+      lengthM: 400,
+      catalogueConditionsConfirmed: true,
+      protection: { nominalA: 16, operatingCurrentA: 25, source: 'Синтетический пример' },
+    })
+    expect(result).toMatchObject({ profileCandidateSection: null, breaker: null })
+    expect(result.checks.find(check => check.id === 'overload')?.status).toBe('pending')
   })
 })

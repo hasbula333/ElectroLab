@@ -121,6 +121,7 @@ export function result(values: Reading[], notes: string[] = [], status: Status =
 interface Input {
   n: (name: string) => number
   s: (name: string) => string
+  has: (name: string) => boolean
 }
 
 export function calculator(
@@ -153,7 +154,7 @@ export function calculator(
         }
         return value
       }
-      return calculate({ n, s })
+      return calculate({ n, s, has: name => Boolean(values[name]?.trim()) })
     },
   }
 }

@@ -6,8 +6,8 @@ ElectroLab is in beta. Security and calculation-correctness fixes are developed 
 
 | Version | Status |
 | --- | --- |
-| 0.1.1 Beta | Current development line |
-| 0.1.0 Beta | Previous release |
+| 0.1.3 Beta | Current development line |
+| 0.1.0–0.1.2 Beta | Previous releases |
 
 ## Reporting vulnerabilities
 

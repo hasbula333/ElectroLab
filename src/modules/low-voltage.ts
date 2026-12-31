@@ -1,3 +1,4 @@
+import { ledLoadPower } from './led-plan'
 import { carWire, dcWire } from './cables'
 import {
   calculator, efficiency, field, length, output, requireInput, result, select, source, voltage,
@@ -24,7 +25,7 @@ export const lowVoltageModules = [
   lowVoltage(33, 'led-supply', 'Блок питания светодиодной ленты', 'Рассчитать необходимую выходную мощность источника постоянного напряжения.', [
     voltage, wattsPerMetre, stripLength, reserve,
   ], ({ n }) => {
-    const load = n('wattsPerMetre') * n('stripLength')
+    const load = ledLoadPower(n('stripLength'), n('wattsPerMetre'))
     const required = load * n('reserve')
     return result([output('Требуемая выходная мощность', required, 'Вт'), output('Требуемый выходной ток', required / n('voltage'), 'А'),
       output('Мощность ленты', load, 'Вт'), output('Выходное напряжение источника', n('voltage'), 'В')], [
@@ -38,7 +39,7 @@ export const lowVoltageModules = [
   ], ({ n }) => {
     const volts = n('voltage')
     const strip = n('stripLength')
-    const amps = n('wattsPerMetre') * strip / volts
+    const amps = ledLoadPower(strip, n('wattsPerMetre')) / volts
     const cableDrop = 2 * amps * n('length') * n('cableR') / 1000
     const ledDrop = amps * strip * n('stripR') / 2
     const end = volts - cableDrop - ledDrop

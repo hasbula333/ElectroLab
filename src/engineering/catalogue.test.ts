@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { calculateCable, DEFAULT_CABLE_INPUT, evaluateSection } from './index'
-import { applyCatalogueCable, resolveCatalogueEntries, simpleCableInput } from './catalogue'
+import { applyCatalogueCable, resolveCatalogueEntries } from './catalogue'
 import type { CableInput } from './types'
 
 function catalogueLine(id: string, changes: Partial<CableInput> = {}): CableInput {
@@ -12,34 +12,6 @@ function catalogueLine(id: string, changes: Partial<CableInput> = {}): CableInpu
 }
 
 describe('Каталог 0.1.1 и область его применения', () => {
-  it('подбирает разные минимумы по нагреву для стены, трубы и теплоизоляции', () => {
-    const input = { ...DEFAULT_CABLE_INPUT, lengthM: 10, loadMode: 'current' as const, currentA: 24 }
-    expect(['C', 'B2', 'A2'].map(route => calculateCable(simpleCableInput(input, route)).thermalSection)).toEqual([2.5, 4, 4])
-    expect(calculateCable(simpleCableInput(input, '')).profileCandidateSection).toBeNull()
-    expect(calculateCable(simpleCableInput({ ...input, voltageV: 900 }, 'C')).thermalSection).toBeNull()
-  })
-
-  it('применяет минимум розеточной линии только к медному сценарию', () => {
-    const input = { ...DEFAULT_CABLE_INPUT, residentialCircuit: 'socket' as const }
-    expect(calculateCable(simpleCableInput(input, 'C')).normativeSection).toBe(2.5)
-    expect(calculateCable(simpleCableInput({ ...input, material: 'aluminium' }, 'C')).thermalSection).toBeNull()
-  })
-
-  it('не подставляет конкретное исполнение DC без выбора марки и подтверждения трассы', () => {
-    const line = { ...DEFAULT_CABLE_INPUT, supply: 'dc' as const, voltageV: 48, loadMode: 'current' as const, currentA: 10 }
-    const result = calculateCable(simpleCableInput(line, 'C'))
-    expect(result).toMatchObject({ status: 'partial', thermalSection: null, recommendedSection: null, profileSource: null })
-  })
-
-  it('проверяет перегрузку по сечению, показанному в результатах, даже если нет кандидата', () => {
-    const line = catalogueLine('kkz-vvg-p-lsltx-ac1', {
-      currentA: 20, lengthM: 1000, trialSectionMm2: 1.5,
-      protection: { nominalA: 20, operatingCurrentA: 29, source: 'Синтетические данные' },
-    })
-    const result = calculateCable(line)
-    expect(result).toMatchObject({ profileCandidateSection: null, candidateSection: 1.5, breaker: null })
-    expect(result.checks.find(check => check.id === 'overload')?.status).toBe('failed')
-  })
   it('применяет обе поправки до сравнения на пороге для однофазной медной линии', () => {
     const line = catalogueLine('kkz-vvg-p-lsltx-ac1', {
       currentA: 20, ambientTempC: 40, groupCount: 2, residentialCircuit: 'socket',
@@ -69,6 +41,21 @@ describe('Каталог 0.1.1 и область его применения', (
     }
   })
 
+  it('соблюдает область нормативного профиля при прямом расчёте сохранённых данных', () => {
+    const incompatible: [string, Partial<CableInput>][] = [
+      ['norm-C-dc-copper', { voltageV: 36 }],
+      ['norm-B2-ac1-copper', { voltageV: 24 }],
+      ['norm-A2-ac3-aluminium', { residentialCircuit: 'socket' }],
+      ['norm-C-ac3-copper', { residentialCircuit: 'lighting' }],
+    ]
+    for (const [id, fields] of incompatible) {
+      const line = catalogueLine(id, fields)
+      expect(resolveCatalogueEntries(line).entries).toBeNull()
+      expect(calculateCable(line)).toMatchObject({ thermalSection: null, recommendedSection: null, profileCandidateSection: null })
+    }
+    expect(resolveCatalogueEntries(catalogueLine('kkz-vvg-p-dc', { voltageV: 36 })).entries).not.toBeNull()
+  })
+
   it('использует разные токовые строки для трёхфазных меди и алюминия', () => {
     const copper = calculateCable(catalogueLine('kkz-vvg-lsltx-ac3', { currentA: 25 }))
     const aluminium = calculateCable(catalogueLine('kkz-avvg-ls-ac3', { currentA: 55 }))
@@ -91,6 +78,45 @@ describe('Каталог 0.1.1 и область его применения', (
     expect(calculateCable(line)).toMatchObject({
       normativeSection: 6, estimatedVoltageSection: 1.5, profileCandidateSection: 6, recommendedSection: null,
     })
+  })
+
+  it('применяет графу B2 для точных исполнений в одиночной трубе на стене', () => {
+    // ГОСТ Р 50571.5.52-2011, В.52.2 и В.52.4, графа 5, печ. стр. 29, 31–32.
+    const fixtures = [
+      ['kkz-vvg-p-lsltx-ac1-b2', [16.5, 23, 30, 38]],
+      ['kkz-vvg-lsltx-ac3-b2', [15, 20, 27, 34]],
+      ['kkz-avvg-ls-ac3-b2', [36, 48, 62, 77]],
+    ] as const
+    for (const [id, currents] of fixtures) {
+      const line = catalogueLine(id)
+      expect(line.installation).toBe('pipe')
+      expect(line.cableType).toBe(catalogueLine(id.replace(/-b2$/, '')).cableType)
+      expect(resolveCatalogueEntries(line).entries?.map(entry => entry.ampacityA)).toEqual(currents)
+      for (const conditions of [
+        { installation: 'open' }, { installation: 'conduit' }, { installation: 'ground' },
+        { groupCount: 2 }, { ambientTempC: 37 }, { maxConductorTempC: 90 }, { catalogueConditionsConfirmed: false },
+      ] satisfies Partial<CableInput>[]) {
+        expect(resolveCatalogueEntries({ ...line, ...conditions }).entries).toBeNull()
+      }
+    }
+  })
+
+  it('сравнивает ток с поправленным значением B2 и сохраняет незавершённые проверки', () => {
+    // В.52.2: 23 А для 2,5 мм² и 30 А для 4 мм². В.52.14: kT = 0,87.
+    const line = catalogueLine('kkz-vvg-p-lsltx-ac1-b2', { lengthM: 10, currentA: 20.02, ambientTempC: 40 })
+    expect(evaluateSection(line, 2.5)?.ampacityA).toBeCloseTo(20.01, 6)
+    const result = calculateCable(line)
+    expect(result).toMatchObject({
+      status: 'partial',
+      thermalSection: 4, normativeSection: 1.5, voltageSection: null, recommendedSection: null,
+    })
+    expect(result.metrics?.ampacityA).toBeCloseTo(26.1, 6)
+    expect(result.profileSource).toContain('В.52.2, графа 5')
+    expect(result.checks.find(check => check.id === 'short-circuit')?.status).toBe('pending')
+
+    const aluminium = calculateCable(catalogueLine('kkz-avvg-ls-ac3-b2', { currentA: 40, lengthM: 10 }))
+    expect(aluminium).toMatchObject({ thermalSection: 16, normativeSection: null, recommendedSection: null })
+    expect(aluminium.metrics?.ampacityA).toBe(48)
   })
 
   it('подбирает DC-сечение по R20 и длине, оставляя проверку КЗ открытой', () => {

@@ -1,4 +1,5 @@
 const APP_FILES = self.__ELECTROLAB_FILES__
+const INTEGRITY = self.__ELECTROLAB_INTEGRITY__
 const VERSION = self.__ELECTROLAB_VERSION__
 const scope = self.registration.scope
 const cachePrefix = `electrolab:${scope}:`
@@ -10,7 +11,10 @@ const indexUrl = new URL('index.html', scope).href
 async function installCache() {
   const cache = await caches.open(cacheName)
   try {
-    await cache.addAll(urls.map((url) => new Request(url, { cache: 'reload' })))
+    // Revalidation lets the HTTP cache reuse unchanged bytes. During a deploy,
+    // an integrity mismatch keeps a mixed revision from activating.
+    await cache.addAll(urls.map((url, index) =>
+      new Request(url, { cache: 'no-cache', integrity: INTEGRITY[index] })))
   } catch (error) {
     await caches.delete(cacheName)
     throw error

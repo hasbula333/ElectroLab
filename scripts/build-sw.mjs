@@ -25,15 +25,18 @@ if (!assets.some(({ name }) => name === 'index.html')) {
 }
 
 const hash = createHash('sha256').update(template)
+const integrity = []
 for (const { path, name } of assets) {
-  const digest = createHash('sha256').update(await readFile(path)).digest('hex')
+  const digest = createHash('sha256').update(await readFile(path)).digest('base64')
   hash.update(JSON.stringify([name, digest]))
+  integrity.push(`sha256-${digest}`)
 }
 
 const urls = assets.map(({ name }) => name.split('/').map(encodeURIComponent).join('/'))
 const version = hash.digest('hex').slice(0, 20)
 const source = template
   .replace('self.__ELECTROLAB_FILES__', JSON.stringify(urls))
+  .replace('self.__ELECTROLAB_INTEGRITY__', JSON.stringify(integrity))
   .replace('self.__ELECTROLAB_VERSION__', JSON.stringify(version))
 
 await writeFile(resolve(dist, 'sw.js'), source)

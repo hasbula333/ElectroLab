@@ -27,27 +27,33 @@ function overload(load: number, ampacity: number, rated: number, operating: numb
 
 export const protectionModules = [
   protection(13, 'breaker', 'Предварительный подбор автомата', 'Проверить номиналы серии по условиям координации с кабелем.', [
-    ib, iz, table('candidates', 'Аппараты серии', 'Одна строка на аппарат. Столбцы: In, А; I₂, А.'),
+    ib, iz, table('candidates', 'Аппараты серии', 'Одна строка на аппарат: In, А; I₂, А; отключающая способность, кА (если известна).'),
+    field('faultMax', 'Максимальный ток КЗ, кА', 'Максимальный ожидаемый ток в точке установки. Для аппарата и тока КЗ должны совпадать схема и напряжение.', { min: 1e-6, optional: true }),
     product,
-  ], ({ n, s }) => {
+  ], ({ n, s, has }) => {
+    const maximumFault = has('faultMax') ? n('faultMax') : null
     const load = n('ib')
     const ampacity = n('iz')
-    const applicable = rows(s('candidates'), [2], 'Аппараты серии')
-      .map(([rated, operating]) => ({
+    const applicable = rows(s('candidates'), [2, 3], 'Аппараты серии')
+      .map(([rated, operating, capacity]) => ({
         rated: positive(numeric(rated, 'In'), 'In'),
         operating: positive(numeric(operating, 'I₂'), 'I₂'),
+        capacity: capacity === undefined ? null : positive(numeric(capacity, 'Отключающая способность'), 'Отключающая способность'),
       }))
       .filter(({ rated, operating }) => overload(load, ampacity, rated, operating))
       .sort((left, right) => left.rated - right.rated)
-    const candidate = applicable[0]
+    const knownSuitable = maximumFault === null ? undefined
+      : applicable.find(row => row.capacity !== null && withinLimit(maximumFault, row.capacity))
+    const candidate = knownSuitable ?? applicable.find(row => maximumFault === null || row.capacity === null)
     return result([
       output('Предварительный номинал', candidate?.rated ?? 'Подходящего аппарата нет', candidate && 'А'),
       output('Предельное значение I₂', 1.45 * ampacity, 'А'),
+      output('Отключающая способность', knownSuitable ? 'Достаточна по введённым данным' : candidate ? 'Нужны данные о максимальном КЗ и аппарате' : 'Подходящего аппарата нет'),
     ], [
       'Проверены Ib ≤ In ≤ Iz и I₂ ≤ 1,45 × Iz для введённой серии.',
-      'Характеристика, отключающая способность, ток КЗ и время отключения проверяются отдельно.',
+      'Минимальный ток КЗ, время отключения, характеристика аппарата и пуск нагрузки проверяются отдельно.',
       `Документ: ${s('source')}`, safetyNote,
-    ], candidate ? 'passed' : 'failed')
+    ], candidate ? knownSuitable ? 'passed' : 'incomplete' : 'failed')
   }),
   protection(14, 'rcd-rating', 'Номинальный ток УЗО', 'Проверить номинальный ток УЗО по нагрузке и координации с аппаратом защиты.', [
     earth, ib, nominal,
@@ -157,10 +163,11 @@ export const protectionModules = [
     field('touch', 'Предельное напряжение прикосновения, В', 'Введите применимый предел для системы заземления и условий помещения.', { min: 1e-6, visible: (values) => values.earthing !== 'tn' }),
     field('residual', 'Номинальный ток УЗО IΔn, мА', 'Паспортное значение для выбранного УЗО.', { min: 1e-6, visible: (values) => values.earthing === 'tt' }),
     field('firstFault', 'Расчётный ток первого замыкания Id, А', 'Ожидаемый ток первого повреждения с учётом утечек и импеданса установки.', { visible: (values) => values.earthing === 'it' }),
+    field('faultMin', 'Минимальный ток повреждения, А', 'Минимальный ожидаемый ток в цепи. Время УЗО указывайте именно при этом токе.', { min: 1e-9, optional: true, visible: (values) => values.earthing === 'tt' }),
     { ...faultTime, help: 'Гарантированное время срабатывания УЗО при расчётном токе повреждения. Проверьте кривую аппарата или применимые результаты измерения.', visible: (values) => values.earthing === 'tt' },
     field('requiredTime', 'Допустимое время отключения, с', 'Требование применимой методики для рассматриваемой цепи.', { min: 1e-6, visible: (values) => values.earthing === 'tt' }),
     product,
-  ], ({ n, s }) => {
+  ], ({ n, s, has }) => {
     const earthType = s('earthing')
     const notes = [`Документ: ${s('source')}`, safetyNote]
     if (earthType === 'tn') {
@@ -180,8 +187,15 @@ export const protectionModules = [
       ], allowed ? 'incomplete' : 'failed')
     }
     const product = n('ra') * n('residual') / 1000
-    const time = n('time') <= n('requiredTime')
-    return result([output('RA × IΔn', product, 'В'), output('Проверка времени', time ? 'Выполнена' : 'Предел превышен')], notes,
-      withinLimit(product, n('touch')) && time ? 'passed' : 'failed')
+    const time = withinLimit(n('time'), n('requiredTime'))
+    const fault = has('faultMin') ? n('faultMin') : null
+    const sufficientCurrent = fault !== null && withinLimit(n('residual') / 1000, fault)
+    const passesLimits = withinLimit(product, n('touch')) && time
+    return result([
+      output('RA × IΔn', product, 'В'),
+      output('Проверка времени', !time ? 'Предел превышен' : !sufficientCurrent ? 'Не подтверждена' : 'Выполнена'),
+      output('Ток повреждения', fault ?? 'Требуется минимальный ток', fault === null ? undefined : 'А'),
+    ], ['Время отключения проверяется по паспортной кривой или измерению именно при минимальном токе повреждения.', ...notes],
+      !passesLimits || (fault !== null && !sufficientCurrent) ? 'failed' : sufficientCurrent ? 'passed' : 'incomplete')
   }),
 ]

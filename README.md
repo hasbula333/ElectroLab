@@ -6,23 +6,23 @@
 
 ElectroLab is a free, browser-based electrical engineering toolkit for preliminary calculations, learning and documented technical comparisons. It combines a cable-sizing calculator, 47 supplementary calculators, a cable reference library and a local project workspace in a Russian-language progressive web app (PWA).
 
-The 0.1.1 Beta development version is intended for students, electricians, technicians and engineers who need reproducible calculations, including in places with limited connectivity. The application exposes assumptions and missing data and keeps calculation history on the user's device.
+The 0.1.3 Beta development version is intended for students, electricians, technicians and engineers who need reproducible calculations, including in places with limited connectivity. The application exposes assumptions and missing data and keeps calculation history on the user's device.
 
 > **Engineering scope:** results are preliminary. Confirm the applicable standards, manufacturer documentation, installation conditions and protective devices with a qualified professional before using results in a real installation. Short-circuit protection, disconnection, and other site-specific requirements need separate verification. The embedded catalogue covers selected Russian low-voltage installation scenarios.
 
 ## Features
 
-- Cable sizing and voltage-drop, loss and current calculations for DC, single-phase AC and balanced three-phase AC, with simple and professional input modes.
-- Source-linked cable data for a limited set of PVC installation methods (C, B2, A2), selected manufacturer profiles, and user-supplied data for other conditions.
-- 47 additional calculators across cables, electrical protection, equipment, low-voltage circuits and general electrical mathematics, with editable educational examples.
-- Searchable reference library spanning 12 cable families (21 execution cards).
-- Project workspace with floors, rooms, circuits, devices, phase-load estimates and preliminary quantities and costs.
+- Cable sizing and voltage-drop, loss and current calculations for DC, single-phase AC and balanced three-phase AC, with automatic and professional input modes.
+- Source-linked cable data for a limited set of PVC installation methods (C, B2, A2), selected manufacturer profiles, and user-supplied data for other conditions. Generic DC profiles are limited to 12, 24 and 48 V; AC profiles cover selected 220/230 V and 380/400 V circuits.
+- 47 additional calculators across cables, electrical protection, equipment, low-voltage circuits and general electrical mathematics, including guided workflows for domestic loads, LED strips, voltage-drop estimates and equipment nameplate data.
+- Searchable reference library spanning 12 cable families, with links to the corresponding applicable profiles.
+- Project workspace with templates for common buildings, floors, rooms, circuits, devices, phase-load estimates, preliminary quantities and costs, and a DIN rail layout based on entered dimensions.
 - Local history, side-by-side comparison, favorites, light/dark/system themes, shareable calculation links, PDF, CSV and print.
 - Installable PWA with offline operation after the production asset cache is ready.
 
 ## Screenshots
 
-Current 0.1.1 Beta build, with illustrative inputs. The live site may show an earlier release.
+Current 0.1.3 Beta build with illustrative inputs.
 
 ![Desktop cable calculator with input and preliminary results](docs/screenshots/cable-calculator.png)
 
@@ -54,7 +54,7 @@ Open the preview on a loopback address or HTTPS. Wait for “Доступно о
 
 1. Open **Подбор сечения** (cable sizing) and choose DC, single-phase or balanced three-phase AC.
 2. Enter voltage, current or power, one-way route length and conductor material. For power input, confirm power factor and efficiency as applicable.
-3. For an AC trial estimate, select the applicable installation geometry or a specific cable profile. For DC and other unsupported scenarios, choose a documented matching profile or supply verified manufacturer data.
+3. Select the applicable installation geometry and confirm the displayed conditions for automatic sizing. For an unsupported scenario, switch to professional mode and select a matching cable profile or supply verified manufacturer data.
 4. Inspect the heat, voltage deviation, minimum-section and protection checks. A candidate based on available data leaves any unconfirmed checks open. The AC Annex G estimate requires actual AC cable parameters for confirmation.
 5. Use the calculator library for individual formulas and protection checks, or save a case for comparison and export a report.
 
@@ -67,7 +67,7 @@ Calculation links contain input values in the URL fragment. Share links and expo
 | [src/engineering](src/engineering/) | Browser-independent TypeScript cable calculations, electrical formulas and bounded catalogue data |
 | [src/modules](src/modules/) | 47 calculator definitions, shared input validation and example cases |
 | [src/reference](src/reference/) | Cable library and profile handoff |
-| [src/projects](src/projects/) | Local project model, group loads and preliminary estimates |
+| [src/projects](src/projects/) | Local project model, templates, group loads, DIN rail layout and preliminary estimates |
 | [src/storage](src/storage/), [src/reports](src/reports/) | IndexedDB persistence and local PDF/CSV/share output |
 | [src/pwa](src/pwa/), [scripts](scripts/) | Versioned offline asset caching and production service worker |
 

@@ -5,6 +5,7 @@ interface InstallPromptEvent extends Event {
 }
 
 const standaloneDisplay = '(display-mode: standalone)'
+const updateCheckInterval = 60_000
 
 function checkOfflineCache(worker: ServiceWorker): Promise<boolean> {
   const channel = new MessageChannel()
@@ -64,14 +65,34 @@ export function usePwa() {
     if (!import.meta.env.PROD || !('serviceWorker' in navigator)) return
 
     let stopped = false
+    let lastUpdateCheck = Date.now()
+    let cacheCheck = 0
     const detach: (() => void)[] = []
     const container = navigator.serviceWorker
 
     async function checkCache() {
       const active = container.controller
       if (!active) return
+      const request = ++cacheCheck
       const ready = await checkOfflineCache(active)
-      if (!stopped) setOfflineReady(ready)
+      if (!stopped && request === cacheCheck && active === container.controller) {
+        setOfflineReady(ready)
+      }
+    }
+
+    function checkForUpdate() {
+      const registration = serviceWorker.current
+      if (!registration || registration.waiting || registration.installing || !navigator.onLine) return
+      const now = Date.now()
+      if (now - lastUpdateCheck < updateCheckInterval) return
+      lastUpdateCheck = now
+      void registration.update().catch(() => undefined)
+    }
+
+    function onReturn() {
+      if (document.visibilityState !== 'visible') return
+      void checkCache()
+      checkForUpdate()
     }
 
     function onControllerChange() {
@@ -86,7 +107,12 @@ export function usePwa() {
     const base = new URL(import.meta.env.BASE_URL, document.baseURI)
     const workerUrl = new URL('sw.js', base)
     container.addEventListener('controllerchange', onControllerChange)
-    window.addEventListener('pageshow', checkCache)
+    document.addEventListener('visibilitychange', onReturn)
+    window.addEventListener('online', onReturn)
+    window.addEventListener('pageshow', onReturn)
+    // A previous worker may already be controlling an offline navigation.
+    // It can report readiness without waiting for a network registration.
+    void checkCache()
 
     void container.register(workerUrl, { updateViaCache: 'none' }).then(async (registration) => {
       if (stopped) return
@@ -107,14 +133,14 @@ export function usePwa() {
       watchInstall()
       await container.ready
       await checkCache()
-    }).catch(() => {
-      if (!stopped) setOfflineReady(false)
-    })
+    }).catch(() => undefined)
 
     return () => {
       stopped = true
       container.removeEventListener('controllerchange', onControllerChange)
-      window.removeEventListener('pageshow', checkCache)
+      document.removeEventListener('visibilitychange', onReturn)
+      window.removeEventListener('online', onReturn)
+      window.removeEventListener('pageshow', onReturn)
       detach.forEach((removeListener) => removeListener())
     }
   }, [])
@@ -124,7 +150,11 @@ export function usePwa() {
     if (!prompt) return
     installPrompt.current = null
     setInstallReady(false)
-    await prompt.prompt()
+    try {
+      await prompt.prompt()
+    } catch {
+      // The browser can invalidate a prompt after it has been dispatched.
+    }
   }
 
   function applyUpdate() {

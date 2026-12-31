@@ -35,22 +35,24 @@ describe('Справочник кабелей', () => {
 
     const alu = searchCableReferences('АВВГ 1x16')[0]?.profiles.find(profile => profile.label === 'АВВГ 1×16')
     expect(alu?.properties.dcResistance).toBe('Не более 1,91 Ом/км')
-    expect(alu?.calculationProfileId).toBeUndefined()
+    expect(alu?.calculationProfiles).toBeUndefined()
     const [solar] = searchCableReferences('Prysmian TECSUN')[0]?.profiles ?? []
-    expect(solar?.calculationProfileId).toBe('prysmian-tecsun-pv-pair')
+    expect(solar?.calculationProfiles).toEqual([{ id: 'prysmian-tecsun-pv-pair' }])
     expect(solar?.properties.currentRating).toContain('жила 120 °C')
     expect(solar?.supplementarySource?.url).toMatch(/#page=20$/)
   })
 
   it('связывает калькулятор только с соответствующими исполнениями', () => {
     const links = cableReferences.flatMap(cable => cable.profiles)
-      .filter(profile => profile.calculationProfileId)
-      .map(profile => [profile.calculationProfileId, profile.manufacturer, profile.label])
+      .flatMap(profile => profile.calculationProfiles?.map(({ id }) => [id, profile.manufacturer, profile.label]) ?? [])
     expect(links).toEqual([
       ['kkz-vvg-p-dc', 'Калужский кабельный завод', 'ВВГ-П, 3 жилы, DC'],
       ['kkz-vvg-p-lsltx-ac1', 'Калужский кабельный завод', 'ВВГ-Пнг(А)-LSLTx, 3 жилы'],
+      ['kkz-vvg-p-lsltx-ac1-b2', 'Калужский кабельный завод', 'ВВГ-Пнг(А)-LSLTx, 3 жилы'],
       ['kkz-vvg-lsltx-ac3', 'Калужский кабельный завод', 'ВВГнг(А)-LSLTx, 5 жил'],
+      ['kkz-vvg-lsltx-ac3-b2', 'Калужский кабельный завод', 'ВВГнг(А)-LSLTx, 5 жил'],
       ['kkz-avvg-ls-ac3', 'Калужский кабельный завод', 'АВВГнг(А)-LS, 4 жилы'],
+      ['kkz-avvg-ls-ac3-b2', 'Калужский кабельный завод', 'АВВГнг(А)-LS, 4 жилы'],
       ['prysmian-tecsun-pv-pair', 'Prysmian', 'TECSUN (PV) H1Z2Z2-K 1×4 и 1×6'],
     ])
     expect(links.map(([id]) => id).sort()).toEqual(CATALOGUE_CABLES.map(cable => cable.id).sort())
