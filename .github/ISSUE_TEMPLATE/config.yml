@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security policy
+    url: https://github.com/hasbula333/ElectroLab/security/policy
+    about: Read the security policy before reporting a vulnerability.
