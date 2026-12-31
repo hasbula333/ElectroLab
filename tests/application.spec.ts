@@ -316,6 +316,7 @@ test('автоматический DC для 12, 24 и 48 В без паспор
   await page.getByRole('button', { name: 'По току', exact: true }).click()
   await page.getByRole('textbox', { name: 'Ток нагрузки', exact: true }).fill('5')
   await page.getByRole('textbox', { name: /^Длина трассы/ }).fill('10')
+  await expect(page.locator('.catalogue-conditions')).toContainText('жилы класса 1 или 2')
   await page.getByLabel('Эти условия подходят моей линии').check()
   for (const [voltage, section] of ([['12', '10'], ['24', '4'], ['48', '2,5']] as const)) {
     await page.getByRole('group', { name: 'Быстрый выбор · Напряжение' }).getByRole('button', { name: `${voltage} В`, exact: true }).click()
@@ -355,6 +356,7 @@ test('бытовая техника в A2 и двигатель 400 В в B2', a
   await page.getByLabel('Температура воздуха').selectOption('40')
   await page.getByLabel('Эти условия подходят моей линии').check()
   await expect(page.getByTestId('recommended-section')).toHaveText('4')
+  await expect(page.locator('.print-report')).toContainText('В трубе')
   await page.getByText('Подробнее о расчёте', { exact: true }).click()
   await expect(page.getByText(/Проверьте пусковой режим двигателя/)).toBeVisible()
   await page.getByLabel('Способ прокладки').selectOption('ground')

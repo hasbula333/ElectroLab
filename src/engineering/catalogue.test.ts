@@ -41,6 +41,21 @@ describe('Каталог 0.1.1 и область его применения', (
     }
   })
 
+  it('соблюдает область нормативного профиля при прямом расчёте сохранённых данных', () => {
+    const incompatible: [string, Partial<CableInput>][] = [
+      ['norm-C-dc-copper', { voltageV: 36 }],
+      ['norm-B2-ac1-copper', { voltageV: 24 }],
+      ['norm-A2-ac3-aluminium', { residentialCircuit: 'socket' }],
+      ['norm-C-ac3-copper', { residentialCircuit: 'lighting' }],
+    ]
+    for (const [id, fields] of incompatible) {
+      const line = catalogueLine(id, fields)
+      expect(resolveCatalogueEntries(line).entries).toBeNull()
+      expect(calculateCable(line)).toMatchObject({ thermalSection: null, recommendedSection: null, profileCandidateSection: null })
+    }
+    expect(resolveCatalogueEntries(catalogueLine('kkz-vvg-p-dc', { voltageV: 36 })).entries).not.toBeNull()
+  })
+
   it('использует разные токовые строки для трёхфазных меди и алюминия', () => {
     const copper = calculateCable(catalogueLine('kkz-vvg-lsltx-ac3', { currentA: 25 }))
     const aluminium = calculateCable(catalogueLine('kkz-avvg-ls-ac3', { currentA: 55 }))

@@ -239,7 +239,7 @@ export default function CableCalculator({ initialInput, catalogueId, example, ti
         { label: 'Напряжение', value: format(input.voltageV, 'В') },
         { label: 'Длина в одном направлении', value: format(input.lengthM, 'м') },
         { label: 'Кабель', value: automatic ? activeCatalogue?.name ?? 'Профиль не подтверждён' : input.cableType },
-        { label: 'Прокладка', value: INSTALLATION_METHODS.find(method => method.value === input.installation)?.label ?? '—' },
+        { label: 'Прокладка', value: INSTALLATION_METHODS.find(method => method.value === calculationInput.installation)?.label ?? '—' },
         { label: 'Источник данных профиля', value: result.profileSource ?? 'Отсутствует' },
         ...(result.profileConditions ? [{ label: 'Условия профиля', value: result.profileConditions }] : []),
       ] },
@@ -376,9 +376,9 @@ export default function CableCalculator({ initialInput, catalogueId, example, ti
               <p className="small">{input.installation === 'open' ? 'Кабель закреплён на поверхности стены, без трубы и теплоизоляции. Соседние кабели одинаково нагружены и лежат вплотную в один слой.'
                 : input.installation === 'pipe' ? 'В трубе на деревянной или кирпичной стене лежит один кабель. Рядом нет других кабелей и теплоизоляции. Труба без прямого нагрева солнцем и непроветриваемых вертикальных участков.'
                 : 'Один кабель в трубе внутри теплоизолированной стены. Тепло отводится только через внутреннюю обшивку с теплопередачей от 10 Вт/(м²·К).'}
-                {' '}Стационарный многожильный силовой кабель с ПВХ-изоляцией, без брони.{input.supply !== 'dc' && ' 50 Гц, без значимых гармоник, нагрузка активная или индуктивная.'}
+                {' '}Стационарный многожильный силовой кабель с ПВХ-изоляцией на 70 °C, без брони, жилы класса 1 или 2.{input.supply !== 'dc' && ' 50 Гц, без значимых гармоник, нагрузка активная или индуктивная.'}
                 {input.supply === 'ac3' && ' Нагрузка по фазам симметрична, тока в нейтрали нет.'}
-                {input.material === 'aluminium' && ' Электротехнический алюминий вне жилого здания.'}</p>
+                {input.material === 'aluminium' && ' Электротехнический алюминий вне жилого здания. Оконцеватели испытаны для алюминиевых жил.'}</p>
               <label className="catalogue-confirm small"><input type="checkbox" checked={input.automaticConditionsConfirmed === true}
                 onChange={event => set('automaticConditionsConfirmed', event.target.checked)} /> Эти условия подходят моей линии</label>
             </div>}

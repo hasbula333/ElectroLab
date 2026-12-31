@@ -1,4 +1,4 @@
-import { NORMATIVE_CABLES } from './catalogue'
+import { NORMATIVE_CABLES, supportsNormativeVoltage } from './catalogue'
 import type { CableInput } from './types'
 
 export const AUTOMATIC_INSTALLATIONS = {
@@ -30,9 +30,7 @@ export function prepareAutomaticCable(draft: CableInput) {
     issue = 'Автоподбор для алюминия доступен для трёхфазной стационарной линии вне жилого здания. Уточните назначение, материал и пригодность оконцевателей.'
   } else if (purpose === 'motor' && input.supply === 'dc') {
     issue = 'Для двигателя постоянного тока уточните рабочий и пусковой режимы в профессиональном режиме.'
-  } else if (!profile || ![12, 24, 48, 220, 230, 380, 400].includes(input.voltageV) ||
-    input.voltageV > profile.maxVoltageV || (input.supply === 'ac3' && input.voltageV < 380) ||
-    (input.supply === 'ac1' && input.voltageV < 220)) {
+  } else if (!profile || !supportsNormativeVoltage(input.supply, input.voltageV) || input.voltageV > profile.maxVoltageV) {
     issue = 'Для этого напряжения, материала или способа прокладки нет проверенного профиля. Уточните, как закреплён кабель и есть ли труба, теплоизоляция или грунт.'
   } else if (!profile.ambientFactors?.[input.ambientTempC]) {
     issue = 'Уточните максимальную температуру воздуха. Для указанной температуры нет проверенного коэффициента.'

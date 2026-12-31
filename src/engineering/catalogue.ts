@@ -224,6 +224,11 @@ export function findCatalogueCable(id: string | undefined) {
   return CATALOGUE_CABLES.find(cable => cable.id === id) ?? NORMATIVE_CABLES.find(cable => cable.id === id)
 }
 
+export function supportsNormativeVoltage(supply: Supply, voltageV: number): boolean {
+  const voltages: Record<Supply, readonly number[]> = { dc: [12, 24, 48], ac1: [220, 230], ac3: [380, 400] }
+  return voltages[supply]?.includes(voltageV) ?? false
+}
+
 export function applyCatalogueCable(input: CableInput, id: string): CableInput {
   const cable = findCatalogueCable(id)
   if (!cable) return { ...input, catalogueId: '', catalogueConditionsConfirmed: false }
@@ -262,6 +267,13 @@ export function resolveCatalogueEntries(input: CableInput): {
   if (!cable) return { entries: null, reason: 'Исполнение из справочника недоступно.' }
   if (!input.catalogueConditionsConfirmed) {
     return { entries: null, reason: 'Подтвердите совпадение трассы с условиями паспорта.' }
+  }
+  if (cable.normative && !supportsNormativeVoltage(input.supply, input.voltageV)) {
+    return { entries: null, reason: 'Напряжение вышло за проверенную область нормативного профиля.' }
+  }
+  if (cable.normative && input.residentialCircuit && input.residentialCircuit !== 'general' &&
+      (cable.material === 'aluminium' || input.supply !== 'ac1')) {
+    return { entries: null, reason: 'Выбранный нормативный профиль не применяется к указанной сети жилого здания.' }
   }
   if (
     input.cableType !== (cable.cableType ?? cable.name) || input.material !== cable.material || input.insulation !== cable.insulation ||
