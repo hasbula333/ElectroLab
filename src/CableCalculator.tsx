@@ -204,7 +204,7 @@ export default function CableCalculator({ initialInput, catalogueId }: { initial
         { label: 'Напряжение', value: format(input.voltageV, 'В') },
         { label: 'Длина в одном направлении', value: format(input.lengthM, 'м') },
         { label: 'Кабель', value: calculationInput.cableType },
-        { label: 'Прокладка', value: INSTALLATION_METHODS.find(method => method.value === input.installation)?.label ?? '—' },
+        { label: 'Прокладка', value: INSTALLATION_METHODS.find(method => method.value === calculationInput.installation)?.label ?? '—' },
         { label: 'Источник данных профиля', value: result.profileSource ?? 'Отсутствует' },
         ...(result.profileConditions ? [{ label: 'Условия профиля', value: result.profileConditions }] : []),
       ] },
@@ -408,7 +408,9 @@ export default function CableCalculator({ initialInput, catalogueId }: { initial
           </div>
           {result.errors.length > 0 && <div className="warning-block error-block" role="alert"><CircleAlert size={18}/><div><strong>Проверьте параметры</strong><ul>{result.errors.map(error => <li key={error}>{error}</li>)}</ul></div></div>}
           {valid && <div className="warning-block"><CircleAlert size={18}/><div><strong>Предварительная инженерная оценка</strong><p>Проверка КЗ не выполнена. Автоматическое отключение питания требует отдельных данных о сети и аппарате защиты.</p>
-            {!professional && !activeCatalogue && !catalogue && !input.verifiedProfile && <p>Укажите известный способ прокладки. Для другой трассы или алюминиевой линии жилого здания нужен отдельный профиль.</p>}
+            {!professional && !activeCatalogue && !catalogue && !input.verifiedProfile && <p>{input.supply === 'dc'
+              ? 'Для DC выберите исполнение из справочника и подтвердите условия трассы или введите паспортные данные.'
+              : 'Укажите известный способ прокладки. Для другой трассы или алюминиевой линии жилого здания нужен отдельный профиль.'}</p>}
             {incompleteChecks.length > 0 &&
               <ul>{incompleteChecks.map(check => <li key={check.id}>{!professional && check.status === 'pending'
                 ? (check.id === 'thermal' ? 'Пока неизвестно, какой ток кабель выдержит без перегрева.'

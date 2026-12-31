@@ -24,6 +24,22 @@ describe('Каталог 0.1.1 и область его применения', (
     expect(calculateCable(simpleCableInput(input, 'C')).normativeSection).toBe(2.5)
     expect(calculateCable(simpleCableInput({ ...input, material: 'aluminium' }, 'C')).thermalSection).toBeNull()
   })
+
+  it('не подставляет конкретное исполнение DC без выбора марки и подтверждения трассы', () => {
+    const line = { ...DEFAULT_CABLE_INPUT, supply: 'dc' as const, voltageV: 48, loadMode: 'current' as const, currentA: 10 }
+    const result = calculateCable(simpleCableInput(line, 'C'))
+    expect(result).toMatchObject({ status: 'partial', thermalSection: null, recommendedSection: null, profileSource: null })
+  })
+
+  it('проверяет перегрузку по сечению, показанному в результатах, даже если нет кандидата', () => {
+    const line = catalogueLine('kkz-vvg-p-lsltx-ac1', {
+      currentA: 20, lengthM: 1000, trialSectionMm2: 1.5,
+      protection: { nominalA: 20, operatingCurrentA: 29, source: 'Синтетические данные' },
+    })
+    const result = calculateCable(line)
+    expect(result).toMatchObject({ profileCandidateSection: null, candidateSection: 1.5, breaker: null })
+    expect(result.checks.find(check => check.id === 'overload')?.status).toBe('failed')
+  })
   it('применяет обе поправки до сравнения на пороге для однофазной медной линии', () => {
     const line = catalogueLine('kkz-vvg-p-lsltx-ac1', {
       currentA: 20, ambientTempC: 40, groupCount: 2, residentialCircuit: 'socket',

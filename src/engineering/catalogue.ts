@@ -153,9 +153,8 @@ export function simpleCableInput(input: CableInput, route: string): CableInput {
   if (!route || input.catalogueId || input.verifiedProfile) return input
   if (input.material === 'aluminium' && input.residentialCircuit && input.residentialCircuit !== 'general') return input
   const installation = SIMPLE_ROUTES.find(item => item.method === route)?.installation
-  const cable = input.supply === 'dc' && input.material === 'copper' && installation === 'open'
-    ? findCatalogueCable('kkz-vvg-p-dc')
-    : REFERENCE_CABLES.find(item => item.supply === input.supply && item.material === input.material && item.installation === installation)
+  // A generic route does not establish that a particular manufacturer's DC cable is installed.
+  const cable = REFERENCE_CABLES.find(item => item.supply === input.supply && item.material === input.material && item.installation === installation)
   if (!cable || input.voltageV > cable.maxVoltageV) return { ...input, maxDropPct: 3 }
   return {
     ...applyCatalogueCable(input, cable.id),

@@ -8,6 +8,8 @@ test('простой подбор работает без марки и оста
   await expect(page.getByTestId('recommended-section')).toHaveText('2,5')
   await expect(page.getByRole('combobox', { name: 'Исполнение из справочника' })).toHaveValue('')
   await expect(page.getByText('Сравнить ближайшие сечения')).toBeVisible()
+  await route.selectOption('B2')
+  await expect(page.locator('.print-report')).toContainText('В трубе')
   await route.selectOption('')
   await expect(page.getByTestId('recommended-section')).toHaveText('—')
   await expect(page.locator('.warning-block')).toContainText('Укажите известный способ прокладки')

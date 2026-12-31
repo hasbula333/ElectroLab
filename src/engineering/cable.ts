@@ -328,7 +328,7 @@ export function calculateCable(input: CableInput): CableResult {
   )?.metrics ?? null
   const enoughVoltageData = hasEntries && evaluated.length === entries.length && evaluated.every(section => section.enoughVoltageData)
   const minimumFits = normativeSection !== null && entries.some(entry => entry.sectionMm2 >= normativeSection)
-  const overload = verifyOverload(input, designCurrentA, profileCandidate?.metrics.ampacityA ?? eligible[0]?.metrics.ampacityA ?? null)
+  const overload = verifyOverload(input, designCurrentA, metrics?.ampacityA ?? null)
 
   const warnings = ['Для применения в проекте нужна независимая инженерная проверка исходных данных, результатов и защиты.']
   if (profile.manual) warnings.push('Паспортные данные и нормативный минимум введены пользователем. Их применимость нужно сверить с документом.')
